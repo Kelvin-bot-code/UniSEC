@@ -312,14 +312,25 @@ export async function verifyStudentFromIDCard(scannedText: string): Promise<Veri
 export async function searchRealStudents(query: string, limit: number = 20): Promise<UserProfile[]> {
   if (!query.trim()) return [];
   const clean = query.trim().toLowerCase();
+  const normQuery = normalizeText(query);
+  const tokens = normQuery.split(' ').filter(Boolean);
   const rawList = await getRawStudentDirectory();
 
-  const matches = rawList.filter(s => 
-    s.name.toLowerCase().includes(clean) ||
-    s.reg_no.toLowerCase().includes(clean) ||
-    (s.ref_no && s.ref_no.toLowerCase().includes(clean)) ||
-    s.dept.toLowerCase() === clean
-  );
+  const matches = rawList.filter(s => {
+    const sNorm = normalizeText(s.name);
+    if (
+      s.name.toLowerCase().includes(clean) ||
+      s.reg_no.toLowerCase().includes(clean) ||
+      (s.ref_no && s.ref_no.toLowerCase().includes(clean)) ||
+      s.dept.toLowerCase() === clean
+    ) {
+      return true;
+    }
+    if (tokens.length >= 2) {
+      return tokens.every(tok => sNorm.includes(tok));
+    }
+    return false;
+  });
 
   return matches.slice(0, limit).map(entryToUserProfile);
 }

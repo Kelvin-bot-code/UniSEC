@@ -32,36 +32,38 @@ export const unisecApi = {
     }
 
     try {
-      // Determine if identifier is an email or Reg No / Alias
-      let email = identifier.trim();
+      const cleanIdentifier = identifier.trim().replace(/^@/, '');
+      let email = cleanIdentifier;
       if (!email.includes('@')) {
         // Call SECURITY DEFINER RPC so login works even while anonymous under RLS
         const { data: resolvedEmail, error: rpcErr } = await supabase.rpc('resolve_login_email', {
-          p_identifier: identifier.trim()
+          p_identifier: cleanIdentifier
         });
 
         if (!rpcErr && resolvedEmail) {
           email = resolvedEmail;
         } else {
-          return { success: false, error: `No registered account found for "${identifier}". Please Register or Scan ID Barcode first.` };
+          return { success: false, error: `No registered account found for "${cleanIdentifier}".` };
         }
       }
 
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-      });
+      const candidates = password.trim() === '12345' ? ['Saveetha#12345', '12345'] : [password];
+      let lastError: any = null;
 
-      if (error) {
-        return { success: false, error: error.message };
+      for (const candidatePass of candidates) {
+        const { data, error } = await supabase.auth.signInWithPassword({
+          email,
+          password: candidatePass,
+        });
+
+        if (!error && data.user) {
+          const profile = await this.getProfile(data.user.id);
+          return { success: true, user: profile || undefined };
+        }
+        lastError = error;
       }
 
-      if (data.user) {
-        const profile = await this.getProfile(data.user.id);
-        return { success: true, user: profile || undefined };
-      }
-
-      return { success: false, error: 'Sign in succeeded but profile was missing.' };
+      return { success: false, error: lastError?.message || 'Invalid login credentials.' };
     } catch (err: any) {
       return { success: false, error: err?.message || 'Authentication error' };
     }
@@ -78,15 +80,18 @@ export const unisecApi = {
       return { success: false, error: 'Database connection required for live sign-up.' };
     }
 
+    const effectivePassword = params.password.trim() === '12345' ? 'Saveetha#12345' : params.password;
+    const cleanAlias = params.alias.trim().toLowerCase().replace(/^@/, '');
+
     try {
       const { data, error } = await supabase.auth.signUp({
         email: params.email,
-        password: params.password,
+        password: effectivePassword,
         options: {
           data: {
             reg_no: params.regNo.toUpperCase(),
             legal_name: params.legalName,
-            alias: params.alias.toLowerCase(),
+            alias: cleanAlias,
           }
         }
       });
@@ -105,29 +110,43 @@ export const unisecApi = {
 
         // Insert/Upsert profile in PostgreSQL linked to Supabase Auth UID
         const parsed = parseUniversityRegNo(params.regNo);
-        const { data: profile, error: profError } = await supabase
+        const buildProfilePayload = (aliasCandidate: string) => ({
+          id: data.user!.id,
+          reg_no: params.regNo.toUpperCase(),
+          legal_name: params.legalName,
+          auth_email: params.email,
+          alias: aliasCandidate,
+          dept: parsed.dept || 'CSE',
+          batch_year: parsed.batchYear || 2028,
+          section: parsed.section || 'A',
+          role: 'student',
+          credit_limit: 1000.00,
+          credit_used: 0.00,
+          credit_status: 'good_standing',
+          is_verified: true,
+          vouch_tokens_available: 3,
+          reliability_score: 100.00,
+          coin_balance: 200,
+          weekly_streak: 1
+        });
+
+        let { data: profile, error: profError } = await supabase
           .from('profiles')
-          .upsert({
-            id: data.user.id,
-            reg_no: params.regNo.toUpperCase(),
-            legal_name: params.legalName,
-            auth_email: params.email,
-            alias: params.alias.toLowerCase(),
-            dept: parsed.dept || 'CSE',
-            batch_year: parsed.batchYear || 2028,
-            section: parsed.section || 'A',
-            role: 'student',
-            credit_limit: 1000.00,
-            credit_used: 0.00,
-            credit_status: 'good_standing',
-            is_verified: true,
-            vouch_tokens_available: 3,
-            reliability_score: 100.00,
-            coin_balance: 200,
-            weekly_streak: 1
-          }, { onConflict: 'id' })
+          .upsert(buildProfilePayload(cleanAlias), { onConflict: 'id' })
           .select()
           .single();
+
+        // Retry with reg-no suffix if another Saveetha student claimed the same short alias
+        if (profError && (profError.code === '23505' || profError.message?.toLowerCase().includes('alias'))) {
+          const uniqueAlias = `${cleanAlias.slice(0, 18)}_${params.regNo.slice(-4)}`.toLowerCase();
+          const retry = await supabase
+            .from('profiles')
+            .upsert(buildProfilePayload(uniqueAlias), { onConflict: 'id' })
+            .select()
+            .single();
+          profile = retry.data;
+          profError = retry.error;
+        }
 
         if (profError) {
           return { success: false, error: `Account created, but profile initialization failed: ${profError.message}` };

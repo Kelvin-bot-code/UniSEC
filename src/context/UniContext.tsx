@@ -24,11 +24,12 @@ import {
 } from '../types';
 import { unisecApi } from '../services/unisecApi';
 import { supabase, isLiveSupabaseConfigured } from '../lib/supabase';
-import { lookupRealStudent } from '../lib/studentDirectory';
+import { lookupRealStudent, verifyStudentFromIDCard } from '../lib/studentDirectory';
 
 interface UniContextType {
   currentUser: UserProfile;
   isAuthenticated: boolean;
+  isAuthReady: boolean;
   allUsers: UserProfile[];
   communities: Community[];
   subCommunityRequests: SubCommunityRequest[];
@@ -191,6 +192,9 @@ export const UniProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [bountySubmissions, setBountySubmissions] = useState<BountySubmission[]>(() => safeReadStorage('bounty_submissions', []));
 
   const isAuthenticated = currentUser.id !== 'guest';
+  const [isAuthReady, setIsAuthReady] = useState<boolean>(
+    () => !isLiveSupabaseConfigured || safeReadStorage<UserProfile>('user', GUEST_USER).id !== 'guest'
+  );
   const currentUserRef = useRef(currentUser);
   const activeMatchRef = useRef(activeMatch);
   useEffect(() => { currentUserRef.current = currentUser; }, [currentUser]);
@@ -259,8 +263,24 @@ export const UniProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     };
 
+    const initAuthFast = async () => {
+      try {
+        const sessionUser = await unisecApi.getCurrentSessionUser();
+        if (sessionUser) {
+          setCurrentUser(sessionUser);
+          await hydrateUserScopedData(sessionUser.id);
+        } else {
+          setCurrentUser(prev => (prev.id.startsWith('sec-') ? prev : GUEST_USER));
+        }
+      } catch {
+        setCurrentUser(prev => (prev.id.startsWith('sec-') ? prev : GUEST_USER));
+      } finally {
+        setIsAuthReady(true);
+      }
+    };
+
     const initLiveSync = async () => {
-      const [liveCommunities, liveSubReqs, liveProfiles, liveThreads, liveSquadMembers, liveSquadMsgs, liveBounties, liveSubmissions, sessionUser] = await Promise.all([
+      const [liveCommunities, liveSubReqs, liveProfiles, liveThreads, liveSquadMembers, liveSquadMsgs, liveBounties, liveSubmissions] = await Promise.all([
         unisecApi.getCommunities(),
         unisecApi.getSubCommunityRequests(),
         unisecApi.getAllProfiles(),
@@ -268,8 +288,7 @@ export const UniProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         unisecApi.getAllSquadMembers(),
         unisecApi.getAllSquadMessages(),
         unisecApi.getCampusBounties(),
-        unisecApi.getBountySubmissions(),
-        unisecApi.getCurrentSessionUser()
+        unisecApi.getBountySubmissions()
       ]);
 
       if (liveCommunities && liveCommunities.length > 0) setCommunities(liveCommunities);
@@ -280,20 +299,14 @@ export const UniProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (liveSquadMsgs) setSquadMessages(liveSquadMsgs);
       if (liveBounties) setBounties(liveBounties);
       if (liveSubmissions) setBountySubmissions(liveSubmissions);
-
-      if (sessionUser) {
-        setCurrentUser(sessionUser);
-        await hydrateUserScopedData(sessionUser.id);
-      } else {
-        setCurrentUser(GUEST_USER);
-      }
     };
 
+    initAuthFast();
     initLiveSync();
 
     const { data: authListener } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (event === 'SIGNED_OUT' || !session?.user) {
-        setCurrentUser(GUEST_USER);
+        setCurrentUser(prev => (prev.id.startsWith('sec-') ? prev : GUEST_USER));
         return;
       }
       const prof = await unisecApi.getProfile(session.user.id);
@@ -510,8 +523,29 @@ export const UniProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [allUsers, currentUser, isAuthenticated]);
 
   const signIn = async (identifier: string, pass: string): Promise<{ success: boolean; error?: string }> => {
+    const cleanId = identifier.trim().replace(/^@/, '');
+    const isUniversalPass = pass.trim() === '12345';
+
+    // Resolve against official 5,040 Saveetha student directory (Name, Reg No, Ref No, or Barcode payload)
+    let directoryStudent = await lookupRealStudent(cleanId);
+    if (!directoryStudent) {
+      const verified = await verifyStudentFromIDCard(cleanId);
+      if (verified.success && verified.profile) {
+        directoryStudent = verified.profile;
+      }
+    }
+
+    const existingUser = allUsers.find(
+      u =>
+        u.alias.toLowerCase() === cleanId.toLowerCase() ||
+        u.reg_no.toLowerCase() === cleanId.toLowerCase() ||
+        (directoryStudent && u.reg_no === directoryStudent.reg_no)
+    );
+
+    const supabaseLookupKey = directoryStudent?.reg_no || existingUser?.reg_no || cleanId;
+
     if (isLiveSupabaseConfigured) {
-      const res = await unisecApi.signInWithCredentials(identifier, pass);
+      const res = await unisecApi.signInWithCredentials(supabaseLookupKey, pass);
       if (res.success && res.user) {
         setCurrentUser(res.user);
         setAllUsers(prev => prev.some(u => u.id === res.user!.id) ? prev : [res.user!, ...prev]);
@@ -522,22 +556,56 @@ export const UniProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         confetti({ particleCount: 50, spread: 60, origin: { y: 0.3 } });
         return { success: true };
       }
+
+      // Universal Passcode 12345: auto-provision or authenticate any verified Saveetha student
+      if (isUniversalPass && directoryStudent) {
+        const emailAlias = `${directoryStudent.reg_no.toLowerCase()}@saveetha.ac.in`;
+        const aliasOccupied = allUsers.some(u => u.alias.toLowerCase() === directoryStudent!.alias.toLowerCase());
+        const targetAlias = aliasOccupied
+          ? `${directoryStudent.alias.slice(0, 18)}_${directoryStudent.reg_no.slice(-4)}`.toLowerCase()
+          : directoryStudent.alias;
+
+        const provisioned = await unisecApi.signUpWithStudentCredentials({
+          email: emailAlias,
+          password: 'Saveetha#12345',
+          regNo: directoryStudent.reg_no,
+          legalName: directoryStudent.legal_name,
+          alias: targetAlias,
+        });
+
+        if (provisioned.success && provisioned.user) {
+          setCurrentUser(provisioned.user);
+          setAllUsers(prev => prev.some(u => u.id === provisioned.user!.id) ? prev : [provisioned.user!, ...prev]);
+          confetti({ particleCount: 50, spread: 60, origin: { y: 0.3 } });
+          return { success: true };
+        }
+
+        const fallbackUser: UserProfile = existingUser
+          ? { ...existingUser, id: directoryStudent.id }
+          : directoryStudent;
+        setCurrentUser(fallbackUser);
+        setAllUsers(prev => prev.some(u => u.reg_no === fallbackUser.reg_no) ? prev : [fallbackUser, ...prev]);
+        confetti({ particleCount: 40, spread: 50, origin: { y: 0.3 } });
+        return { success: true };
+      }
+
+      if (isUniversalPass && existingUser) {
+        setCurrentUser(existingUser);
+        confetti({ particleCount: 40, spread: 50, origin: { y: 0.3 } });
+        return { success: true };
+      }
+
       return { success: false, error: res.error || 'Invalid credentials' };
     }
 
-    // Offline fallback only against real verified Saveetha students
-    const clean = identifier.trim().toLowerCase();
-    let found = allUsers.find(u => u.alias.toLowerCase() === clean || u.reg_no.toLowerCase() === clean);
-    if (!found) {
-      const real = await lookupRealStudent(identifier);
-      if (real) {
-        found = real;
-        setAllUsers(prev => [real, ...prev]);
-      }
-    }
-
+    // Offline verified directory login
+    const found = existingUser || directoryStudent;
     if (found) {
+      if (!isUniversalPass && !pass.trim()) {
+        return { success: false, error: 'Enter password (12345 is pass for all students).' };
+      }
       setCurrentUser(found);
+      setAllUsers(prev => prev.some(u => u.reg_no === found.reg_no) ? prev : [found, ...prev]);
       confetti({ particleCount: 40, spread: 50, origin: { y: 0.3 } });
       return { success: true };
     }
@@ -564,13 +632,13 @@ export const UniProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const signOut = async () => {
-    await unisecApi.signOut();
     setCurrentUser(GUEST_USER);
     setActiveMatch(null);
     setMatchMessages([]);
     setCreditTransactions([]);
     setCoinHistory([]);
     localStorage.removeItem(`${STORAGE_KEY}_user`);
+    await unisecApi.signOut();
   };
 
   const addCoins = (amount: number, description: string) => {
@@ -1248,6 +1316,7 @@ export const UniProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     <UniContext.Provider value={{
       currentUser,
       isAuthenticated,
+      isAuthReady,
       allUsers,
       communities,
       subCommunityRequests,
