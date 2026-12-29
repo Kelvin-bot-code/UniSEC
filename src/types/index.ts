@@ -295,6 +295,16 @@ export interface ProjectNeuron {
   contributors: string[];
 }
 
+export type ProjectProofType =
+  | 'screenshot'
+  | 'figma'
+  | 'colab'
+  | 'wokwi'
+  | 'drive'
+  | 'live_url'
+  | 'github'
+  | 'document';
+
 export interface ProjectContribution {
   id: string;
   neuronId: string;
@@ -303,6 +313,9 @@ export interface ProjectContribution {
   authorDept: string;
   summary: string;
   artifactLink?: string;
+  proofType?: ProjectProofType;
+  proofImageDataUrl?: string;
+  proofFileName?: string;
   aiScore: number; // 0..100
   progressDelta: number;
   aiFeedback: string;

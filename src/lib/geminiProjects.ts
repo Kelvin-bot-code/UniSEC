@@ -1,8 +1,11 @@
-import { MiniProject, ProjectContribution, ProjectNeuron } from '../types';
+import { MiniProject, ProjectNeuron, ProjectProofType } from '../types';
 import { GitHubRepoSnapshot } from './githubApi';
+import { parseDataUrlForGemini } from './projectProof';
+import { createSampleProjects } from './sampleProjects';
 
 const PROJECTS_KEY_STORAGE = 'unisec_projects_gemini_key';
 const PROJECTS_LOCAL_CACHE = 'unisec_projects_shared_v2';
+const PROJECTS_CLEARED_FLAG = 'unisec_projects_cleared_v1';
 
 const FALLBACK_MODELS = [
   'gemini-3.5-flash-lite',
@@ -105,12 +108,21 @@ function extractJsonText(raw: string): any {
   return JSON.parse(cleaned);
 }
 
-async function callProjectsGeminiJson(apiKey: string, prompt: string): Promise<any> {
+async function callProjectsGeminiJson(
+  apiKey: string,
+  prompt: string,
+  imageDataUrl?: string
+): Promise<any> {
   if (!apiKey.trim()) {
     throw new Error('No Gemini API key configured for Projects monitoring.');
   }
   const candidates = await resolveFlashModel(apiKey);
   let lastError = 'AI request failed. Please retry.';
+  const imagePart = imageDataUrl ? parseDataUrlForGemini(imageDataUrl) : null;
+  const requestParts: any[] = [{ text: prompt }];
+  if (imagePart) {
+    requestParts.push({ inlineData: { mimeType: imagePart.mimeType, data: imagePart.data } });
+  }
 
   for (const model of candidates) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
@@ -123,14 +135,14 @@ async function callProjectsGeminiJson(apiKey: string, prompt: string): Promise<a
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
+            contents: [{ parts: requestParts }],
             generationConfig: {
               temperature: 0.7,
               responseMimeType: 'application/json',
             },
           }),
         },
-        15000
+        18000
       );
 
       if (res.ok) {
@@ -253,9 +265,11 @@ export async function reviewProjectContributionWithAI(params: {
   neuron: ProjectNeuron;
   summary: string;
   artifactLink?: string;
+  proofType?: ProjectProofType;
+  proofImageDataUrl?: string;
   authorAlias: string;
 }): Promise<ContributionReviewResult> {
-  const { apiKey, project, neuron, summary, artifactLink, authorAlias } = params;
+  const { apiKey, project, neuron, summary, artifactLink, proofType, proofImageDataUrl, authorAlias } = params;
   const trimmed = summary.trim();
   if (trimmed.length < 8) {
     return {
@@ -274,15 +288,17 @@ Problem Statement: ${project.problemStatement}
 Overall Current Progress: ${project.overallProgress}%
 Target Neuron Milestone: ${neuron.label} (Role: ${neuron.roleHint}, Current: ${neuron.progress}%)
 Contributor: @${authorAlias}
-Artifact/Repo Link: ${artifactLink?.trim() || 'None provided'}
+Proof Type: ${proofType || 'text_log'}
+Artifact / Deliverable Link: ${artifactLink?.trim() || 'None provided'}
+Visual Screenshot Attached: ${proofImageDataUrl ? 'YES (inspect attached proof image directly for technical substance)' : 'No'}
 Submitted Contribution Summary:
 """
 ${trimmed.slice(0, 1800)}
 """
 
 Rules:
-- Approve ONLY if this describes genuine technical work advancing the problem statement and target neuron. Reject gibberish, spam, or empty claims ("did stuff", "done").
-- If approved: aiScore 60..100, progressDelta 8..35 (scaled conservatively based on substance; remaining room on neuron is ${100 - neuron.progress}%).
+- Approve ONLY if this describes genuine work (and inspect any attached screenshot or artifact URL/context) advancing the problem statement and target neuron. Reject gibberish, spam, unrelated images, or empty claims ("did stuff", "done").
+- If approved: aiScore 60..100, progressDelta 8..35 (award higher confidence when solid artifact URL or screenshot proof matches the milestone; remaining room on neuron is ${100 - neuron.progress}%).
 - If rejected: approved false, aiScore 0..45, progressDelta 0.
 - Keep aiFeedback to 1-2 crisp technical sentences and aiNextStep to 1 concrete action.
 
@@ -296,7 +312,7 @@ Return STRICT JSON ONLY:
   "aiHealthScore": number
 }`;
 
-  const parsed = await callProjectsGeminiJson(apiKey, prompt);
+  const parsed = await callProjectsGeminiJson(apiKey, prompt, proofImageDataUrl);
   const approved = Boolean(parsed?.approved);
   const aiScore = Math.max(0, Math.min(100, Math.round(Number(parsed?.aiScore ?? (approved ? 78 : 25)))));
   const rawDelta = approved ? Math.max(5, Math.min(40, Math.round(Number(parsed?.progressDelta ?? 18)))) : 0;
@@ -521,12 +537,35 @@ Return STRICT JSON ONLY:
   };
 }
 
-export async function fetchSharedProjects(): Promise<MiniProject[]> {
+async function seedSamplesIfNeeded(): Promise<MiniProject[]> {
   try {
-    const res = await fetchWithTimeout('/api/projects', undefined, 2500);
+    if (localStorage.getItem(PROJECTS_CLEARED_FLAG) === '1') {
+      return [];
+    }
+  } catch {
+    // ignore storage errors
+  }
+
+  const samples = createSampleProjects();
+  try {
+    localStorage.setItem(PROJECTS_LOCAL_CACHE, JSON.stringify(samples));
+  } catch {
+    // ignore
+  }
+
+  try {
+    const res = await fetchWithTimeout(
+      '/api/projects',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ seedProjects: samples }),
+      },
+      2500
+    );
     if (res.ok) {
       const json = await res.json();
-      if (Array.isArray(json?.projects)) {
+      if (Array.isArray(json?.projects) && json.projects.length > 0) {
         try {
           localStorage.setItem(PROJECTS_LOCAL_CACHE, JSON.stringify(json.projects));
         } catch {
@@ -534,25 +573,55 @@ export async function fetchSharedProjects(): Promise<MiniProject[]> {
         }
         return json.projects as MiniProject[];
       }
-      return [];
+    }
+  } catch {
+    // fallback to local samples cleanly
+  }
+
+  return samples;
+}
+
+export async function fetchSharedProjects(): Promise<MiniProject[]> {
+  let cachedList: MiniProject[] = [];
+  try {
+    const raw = localStorage.getItem(PROJECTS_LOCAL_CACHE);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) cachedList = parsed;
+    }
+  } catch {
+    // ignore
+  }
+
+  try {
+    const res = await fetchWithTimeout('/api/projects', undefined, 2500);
+    if (res.ok) {
+      const json = await res.json();
+      if (Array.isArray(json?.projects) && json.projects.length > 0) {
+        try {
+          localStorage.setItem(PROJECTS_LOCAL_CACHE, JSON.stringify(json.projects));
+        } catch {
+          // ignore
+        }
+        return json.projects as MiniProject[];
+      }
+      if (cachedList.length > 0) return cachedList;
+      return await seedSamplesIfNeeded();
     }
   } catch {
     // static / offline fallback
   }
 
-  try {
-    const raw = localStorage.getItem(PROJECTS_LOCAL_CACHE);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
-    }
-  } catch {
-    // ignore
-  }
-  return [];
+  if (cachedList.length > 0) return cachedList;
+  return await seedSamplesIfNeeded();
 }
 
 export async function upsertSharedProject(project: MiniProject): Promise<MiniProject[]> {
+  try {
+    localStorage.removeItem(PROJECTS_CLEARED_FLAG);
+  } catch {
+    // ignore
+  }
   try {
     const res = await fetchWithTimeout(
       '/api/projects',
@@ -597,6 +666,7 @@ export async function deleteSharedProject(id: string): Promise<MiniProject[]> {
       if (Array.isArray(json?.projects)) {
         try {
           localStorage.setItem(PROJECTS_LOCAL_CACHE, JSON.stringify(json.projects));
+          if (json.projects.length === 0) localStorage.setItem(PROJECTS_CLEARED_FLAG, '1');
         } catch {
           // ignore
         }
@@ -611,6 +681,7 @@ export async function deleteSharedProject(id: string): Promise<MiniProject[]> {
   const next = current.filter((p) => p.id !== id);
   try {
     localStorage.setItem(PROJECTS_LOCAL_CACHE, JSON.stringify(next));
+    if (next.length === 0) localStorage.setItem(PROJECTS_CLEARED_FLAG, '1');
   } catch {
     // ignore
   }

@@ -30,6 +30,14 @@ export default async function handler(req, res) {
 
   if (req.method === 'POST') {
     const payload = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
+    if (Array.isArray(payload?.seedProjects)) {
+      const existing = loadProjects();
+      if (!existing || existing.length === 0) {
+        saveProjects(payload.seedProjects);
+        return res.status(200).json({ projects: payload.seedProjects });
+      }
+      return res.status(200).json({ projects: existing });
+    }
     const project = payload?.project;
     if (!project || !project.id) {
       return res.status(400).json({ error: 'Missing project payload' });

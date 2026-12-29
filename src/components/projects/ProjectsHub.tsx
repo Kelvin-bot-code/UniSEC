@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useRef } from 'react';
 import {
   Activity,
   Award,
@@ -9,6 +9,7 @@ import {
   GitBranch,
   GitCommit,
   Globe,
+  Image as ImageIcon,
   KeyRound,
   Link2,
   Loader2,
@@ -24,13 +25,20 @@ import {
   TrendingDown,
   Users,
   Wand2,
+  X,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useUni } from '../../context/UniContext';
 import { NeoWindowCard } from '../common/NeoWindowCard';
 import { ProjectNeuronCanvas } from './ProjectNeuronCanvas';
 import { NewProjectModal } from './NewProjectModal';
-import { MiniProject, ProjectNeuron } from '../../types';
+import { MiniProject, ProjectNeuron, UserProfile } from '../../types';
+import {
+  compressProofImage,
+  detectProofType,
+  getProofBadgeMeta,
+} from '../../lib/projectProof';
+import { searchRealStudents } from '../../lib/studentDirectory';
 import {
   auditProjectHealthWithAI,
   computeOverallProgress,
@@ -140,14 +148,34 @@ export const ProjectsHub: React.FC = () => {
   const [attachRepoInput, setAttachRepoInput] = useState('');
   const [isSyncingGh, setIsSyncingGh] = useState(false);
 
-  // Modals & Contribution Form State
+  // Modals & Contribution Proof-of-Work Form State
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
   const [contribSummary, setContribSummary] = useState('');
   const [contribLink, setContribLink] = useState('');
+  const [proofImage, setProofImage] = useState<{ dataUrl: string; fileName: string } | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<{ url: string; caption: string } | null>(null);
+  const [teamInviteQuery, setTeamInviteQuery] = useState('');
+  const [teamInviteHits, setTeamInviteHits] = useState<UserProfile[]>([]);
+  const proofInputRef = useRef<HTMLInputElement | null>(null);
   const [isEvaluating, setIsEvaluating] = useState(false);
   const [isAuditing, setIsAuditing] = useState(false);
   const [confirmDropoutId, setConfirmDropoutId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    const q = teamInviteQuery.trim();
+    if (q.length < 2) {
+      setTeamInviteHits([]);
+      return;
+    }
+    let active = true;
+    searchRealStudents(q, 6).then((hits) => {
+      if (active) setTeamInviteHits(hits);
+    });
+    return () => {
+      active = false;
+    };
+  }, [teamInviteQuery]);
 
   useEffect(() => {
     let mounted = true;
@@ -633,6 +661,16 @@ export const ProjectsHub: React.FC = () => {
     setNotice({ type: 'ok', text: `Added @${alias} to "${activeProject.title}".` });
   };
 
+  const handleProofFileSelected = async (file: File) => {
+    try {
+      const compressed = await compressProofImage(file);
+      setProofImage(compressed);
+      sounds.playClick();
+    } catch (err: any) {
+      setNotice({ type: 'err', text: err?.message || 'Could not process proof image.' });
+    }
+  };
+
   const handleSubmitContribution = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeProject || !activeNeuron || !contribSummary.trim()) return;
@@ -646,6 +684,11 @@ export const ProjectsHub: React.FC = () => {
     setIsEvaluating(true);
     setNotice(null);
 
+    const detectedProofType =
+      contribLink.trim() || proofImage
+        ? detectProofType(contribLink, Boolean(proofImage))
+        : undefined;
+
     try {
       const review = await reviewProjectContributionWithAI({
         apiKey,
@@ -653,6 +696,8 @@ export const ProjectsHub: React.FC = () => {
         neuron: activeNeuron,
         summary: contribSummary,
         artifactLink: contribLink,
+        proofType: detectedProofType,
+        proofImageDataUrl: proofImage?.dataUrl,
         authorAlias: myAlias,
       });
 
@@ -688,6 +733,9 @@ export const ProjectsHub: React.FC = () => {
         authorDept: isAuthenticated ? currentUser.dept : 'SEC',
         summary: contribSummary.trim(),
         artifactLink: contribLink.trim() || undefined,
+        proofType: detectedProofType,
+        proofImageDataUrl: proofImage?.dataUrl,
+        proofFileName: proofImage?.fileName,
         aiScore: review.aiScore,
         progressDelta: review.progressDelta,
         aiFeedback: review.aiFeedback,
@@ -713,6 +761,8 @@ export const ProjectsHub: React.FC = () => {
       setProjects(nextList);
       setContribSummary('');
       setContribLink('');
+      setProofImage(null);
+      if (proofInputRef.current) proofInputRef.current.value = '';
 
       if (isAuthenticated) {
         addCoins(
@@ -1374,6 +1424,72 @@ export const ProjectsHub: React.FC = () => {
                       ))}
                     </div>
 
+                    {/* Team Roster + Owner Quick Student Invite */}
+                    <div className="p-2.5 rounded-xl bg-[#f4f4f0] border-2 border-black space-y-2">
+                      <div className="flex items-center justify-between text-[10px] font-mono-code font-black text-black">
+                        <span className="flex items-center gap-1">
+                          <Users className="w-3.5 h-3.5" />
+                          TEAM ({activeProject.selectedMembers.length})
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full border border-black ${
+                            activeProject.overallProgress >= 100 ? 'bg-[#9eff00]' : 'bg-[#ffd400]'
+                          }`}
+                        >
+                          {activeProject.overallProgress >= 100
+                            ? 'COMPLETED'
+                            : `IN PROGRESS • ${activeProject.overallProgress}%`}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {activeProject.selectedMembers.map((alias) => (
+                          <span
+                            key={alias}
+                            className={`text-[10px] font-mono-code font-black px-2 py-0.5 rounded-full border border-black ${
+                              alias === activeProject.ownerAlias ? 'bg-[#ffd400]' : 'bg-white'
+                            }`}
+                          >
+                            @{alias}
+                            {alias === activeProject.ownerAlias ? ' (Lead)' : ''}
+                          </span>
+                        ))}
+                      </div>
+                      {activeProject.ownerAlias === myAlias && (
+                        <div className="space-y-1.5 pt-1 border-t border-black/15">
+                          <div className="relative">
+                            <Search className="w-3 h-3 text-slate-500 absolute left-2.5 top-2" />
+                            <input
+                              type="text"
+                              value={teamInviteQuery}
+                              onChange={(e) => setTeamInviteQuery(e.target.value)}
+                              placeholder="+ Add SEC student to team by name or reg no..."
+                              className="w-full pl-7 pr-2.5 py-1 rounded-lg bg-white border border-black text-[11px] font-mono-code focus:outline-none"
+                            />
+                          </div>
+                          {teamInviteHits.length > 0 && (
+                            <div className="flex flex-wrap gap-1 max-h-20 overflow-y-auto">
+                              {teamInviteHits
+                                .filter((u) => !activeProject.selectedMembers.includes(u.alias))
+                                .map((u) => (
+                                  <button
+                                    key={u.reg_no}
+                                    type="button"
+                                    onClick={() => {
+                                      handleInviteBuilder(u.alias);
+                                      setTeamInviteQuery('');
+                                      setTeamInviteHits([]);
+                                    }}
+                                    className="px-2 py-0.5 rounded bg-[#9eff00] hover:bg-[#1ac2ff] border border-black text-[10px] font-mono-code font-black cursor-pointer"
+                                  >
+                                    + {u.legal_name} ({u.dept})
+                                  </button>
+                                ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
                     {/* Problem Statement */}
                     <div className="p-3 rounded-xl bg-[#fffbeb] border-2 border-black space-y-1">
                       <div className="text-[10px] font-mono-code font-black text-amber-900 uppercase">
@@ -1458,39 +1574,124 @@ export const ProjectsHub: React.FC = () => {
                               Milestone complete. Select another neuron orb.
                             </div>
                           ) : (
-                            <form onSubmit={handleSubmitContribution} className="space-y-2 pt-1">
+                            <form
+                              onSubmit={handleSubmitContribution}
+                              onPaste={(e) => {
+                                const items = e.clipboardData?.items;
+                                if (!items) return;
+                                for (let i = 0; i < items.length; i++) {
+                                  if (items[i].type.startsWith('image/')) {
+                                    const file = items[i].getAsFile();
+                                    if (file) {
+                                      e.preventDefault();
+                                      handleProofFileSelected(file);
+                                      return;
+                                    }
+                                  }
+                                }
+                              }}
+                              className="space-y-2 pt-1"
+                            >
                               <textarea
                                 rows={2}
                                 required
                                 value={contribSummary}
                                 onChange={(e) => setContribSummary(e.target.value)}
-                                placeholder={`Log implementation or PR update for "${activeNeuron.label}"...`}
+                                placeholder={`Describe technical progress + proof for "${activeNeuron.label}"...`}
                                 className="w-full p-2.5 rounded-lg bg-[#fcfbf6] border-2 border-black text-xs font-semibold focus:outline-none"
                               />
-                              <div className="flex gap-2">
-                                <div className="relative flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <div className="relative flex-1 min-w-[160px]">
                                   <Link2 className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2.5" />
                                   <input
                                     type="text"
                                     value={contribLink}
                                     onChange={(e) => setContribLink(e.target.value)}
-                                    placeholder="Commit / PR URL"
+                                    placeholder="Proof URL (Figma, Colab, Wokwi, Live Demo, GitHub...)"
                                     className="w-full pl-8 pr-2 py-1.5 rounded-lg bg-[#fcfbf6] border-2 border-black text-[11px] font-mono-code focus:outline-none"
                                   />
                                 </div>
+                                <input
+                                  ref={proofInputRef}
+                                  type="file"
+                                  accept="image/*"
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    if (file) handleProofFileSelected(file);
+                                  }}
+                                  className="hidden"
+                                />
                                 <button
-                                  type="submit"
-                                  disabled={isEvaluating}
-                                  className="px-3 py-1.5 rounded-lg bg-[#9eff00] hover:bg-[#1ac2ff] disabled:opacity-60 border-2 border-black shadow-[2px_2px_0_#000] text-xs font-anime font-black flex items-center gap-1 cursor-pointer shrink-0"
+                                  type="button"
+                                  onClick={() => proofInputRef.current?.click()}
+                                  className="px-2.5 py-1.5 rounded-lg bg-[#fef3c7] hover:bg-[#ffd400] border-2 border-black text-[11px] font-mono-code font-black flex items-center gap-1 cursor-pointer shrink-0"
+                                  title="Attach Screenshot, Circuit Photo, or UI Proof (also supports Ctrl+V)"
                                 >
-                                  {isEvaluating ? (
-                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                  ) : (
-                                    <Send className="w-3.5 h-3.5" />
-                                  )}
-                                  <span>{isEvaluating ? 'Checking...' : 'Contribute +🪙'}</span>
+                                  <ImageIcon className="w-3.5 h-3.5" />
+                                  <span>{proofImage ? 'Change Photo' : 'Attach Proof'}</span>
                                 </button>
                               </div>
+
+                              {(proofImage || contribLink.trim()) && (
+                                <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#f4f4f0] border border-black text-[10px] font-mono-code">
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    {proofImage && (
+                                      <img
+                                        src={proofImage.dataUrl}
+                                        alt="Attached proof preview"
+                                        className="w-10 h-8 object-cover rounded border border-black shrink-0 bg-white"
+                                      />
+                                    )}
+                                    <div className="min-w-0">
+                                      {(() => {
+                                        const badge = getProofBadgeMeta(
+                                          detectProofType(contribLink, Boolean(proofImage))
+                                        );
+                                        return (
+                                          <span
+                                            className={`inline-block px-1.5 py-0.5 rounded border border-black font-black ${badge.bg}`}
+                                          >
+                                            {badge.label}
+                                          </span>
+                                        );
+                                      })()}
+                                      {proofImage && (
+                                        <span className="ml-1.5 font-bold text-slate-700 truncate">
+                                          {proofImage.fileName}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                  {proofImage && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setProofImage(null);
+                                        if (proofInputRef.current) proofInputRef.current.value = '';
+                                      }}
+                                      className="p-0.5 rounded hover:bg-[#ff66a3] border border-black bg-white shrink-0 cursor-pointer"
+                                      title="Remove attached photo"
+                                    >
+                                      <X className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+
+                              <button
+                                type="submit"
+                                disabled={isEvaluating}
+                                className="w-full px-3 py-2 rounded-lg bg-[#9eff00] hover:bg-[#1ac2ff] disabled:opacity-60 border-2 border-black shadow-[2px_2px_0_#000] text-xs font-anime font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                              >
+                                {isEvaluating ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Send className="w-3.5 h-3.5" />
+                                )}
+                                <span>
+                                  {isEvaluating ? 'Gemini Auditing Proof...' : 'Submit Proof & Earn +🪙'}
+                                </span>
+                              </button>
                             </form>
                           )
                         ) : (
@@ -1548,26 +1749,76 @@ export const ProjectsHub: React.FC = () => {
 
                 {activeProject.contributions.length > 0 && (
                   <div className="specular-card rounded-2xl p-4 space-y-2.5">
-                    <div className="text-xs font-mono-code font-black text-black uppercase">
-                      AI-Verified Contribution Log
+                    <div className="text-xs font-mono-code font-black text-black uppercase flex items-center justify-between">
+                      <span>AI-Verified Proof &amp; Contribution Log</span>
+                      <span className="text-[10px] text-slate-600">{activeProject.contributions.length} logs</span>
                     </div>
-                    <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                      {activeProject.contributions.map((c) => (
-                        <div key={c.id} className="p-2.5 rounded-xl bg-white border-2 border-black text-xs space-y-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-anime font-black text-black">
-                              @{c.authorAlias} → {c.neuronLabel}
-                            </span>
-                            <span className="font-mono-code font-black text-[10px] px-2 py-0.5 rounded-full bg-[#9eff00] border border-black">
-                              +{c.progressDelta}% • +{c.coinsAwarded} 🪙
-                            </span>
+                    <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                      {activeProject.contributions.map((c) => {
+                        const proofMeta = c.proofType || c.artifactLink || c.proofImageDataUrl
+                          ? getProofBadgeMeta(
+                              c.proofType || detectProofType(c.artifactLink || '', Boolean(c.proofImageDataUrl))
+                            )
+                          : null;
+                        return (
+                          <div key={c.id} className="p-2.5 rounded-xl bg-white border-2 border-black text-xs space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-anime font-black text-black">
+                                @{c.authorAlias} → {c.neuronLabel}
+                              </span>
+                              <span className="font-mono-code font-black text-[10px] px-2 py-0.5 rounded-full bg-[#9eff00] border border-black shrink-0">
+                                +{c.progressDelta}% • +{c.coinsAwarded} 🪙
+                              </span>
+                            </div>
+                            <p className="text-[11px] font-semibold text-slate-800">{c.summary}</p>
+                            {(proofMeta || c.artifactLink || c.proofImageDataUrl) && (
+                              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                                {c.proofImageDataUrl && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setLightboxImage({
+                                        url: c.proofImageDataUrl!,
+                                        caption: `@${c.authorAlias} • ${c.neuronLabel} (${c.proofFileName || 'Proof'})`,
+                                      })
+                                    }
+                                    className="group relative rounded-lg overflow-hidden border-2 border-black shadow-[2px_2px_0_#000] cursor-pointer shrink-0"
+                                    title="Click to inspect full proof screenshot"
+                                  >
+                                    <img
+                                      src={c.proofImageDataUrl}
+                                      alt={c.proofFileName || 'Proof screenshot'}
+                                      className="w-20 h-12 object-cover bg-[#0c0a1d]"
+                                    />
+                                  </button>
+                                )}
+                                {proofMeta && (
+                                  c.artifactLink ? (
+                                    <a
+                                      href={c.artifactLink}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-black text-[10px] font-mono-code font-black ${proofMeta.bg} hover:bg-[#1ac2ff] transition-colors`}
+                                    >
+                                      <span>{proofMeta.label}</span>
+                                      <ExternalLink className="w-2.5 h-2.5" />
+                                    </a>
+                                  ) : (
+                                    <span
+                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-black text-[10px] font-mono-code font-black ${proofMeta.bg}`}
+                                    >
+                                      {proofMeta.label}
+                                    </span>
+                                  )
+                                )}
+                              </div>
+                            )}
+                            <div className="text-[10px] font-mono-code text-indigo-800 font-bold">
+                              AI ({c.aiScore}/100): {c.aiFeedback}
+                            </div>
                           </div>
-                          <p className="text-[11px] font-semibold text-slate-800">{c.summary}</p>
-                          <div className="text-[10px] font-mono-code text-indigo-800 font-bold">
-                            AI ({c.aiScore}/100): {c.aiFeedback}
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -1646,22 +1897,24 @@ export const ProjectsHub: React.FC = () => {
                       <div className="flex items-start justify-between gap-3">
                         <MiniNeuralRing neurons={proj.neurons} overallProgress={proj.overallProgress} />
                         <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-1">
+                          <div className="flex items-center justify-between gap-1 flex-wrap">
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-black text-white text-[9px] font-mono-code font-black uppercase">
                               <VisIcon className="w-2.5 h-2.5" />
                               {proj.visibility}
                             </span>
-                            {proj.github && (
-                              <span className="text-[9px] font-mono-code font-black text-black bg-[#e0f2fe] px-1.5 py-0.5 rounded border border-black truncate max-w-[110px]">
-                                {proj.github.repoFullName}
-                              </span>
-                            )}
+                            <span
+                              className={`text-[9px] font-mono-code font-black px-1.5 py-0.5 rounded border border-black ${
+                                proj.overallProgress >= 100 ? 'bg-[#9eff00] text-black' : 'bg-[#fffbeb] text-black'
+                              }`}
+                            >
+                              {proj.overallProgress >= 100 ? '✓ COMPLETED' : `PARTIAL ${proj.overallProgress}%`}
+                            </span>
                           </div>
                           <h3 className="font-anime font-black text-sm text-black mt-1.5 line-clamp-1">
                             {proj.title}
                           </h3>
                           <div className="text-[10px] font-mono-code font-bold text-slate-700">
-                            @{proj.ownerAlias} • {proj.contributions.length} updates
+                            @{proj.ownerAlias} • {proj.selectedMembers.length} team • {proj.contributions.length} proofs
                           </div>
                         </div>
                       </div>
@@ -1705,6 +1958,39 @@ export const ProjectsHub: React.FC = () => {
         onCreated={handleProjectCreated}
         onOpenApiKeyPrompt={() => setShowSettingsDrawer(true)}
       />
+
+      {/* Fullscreen Proof Screenshot Lightbox */}
+      {lightboxImage && (
+        <div
+          onClick={() => setLightboxImage(null)}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white border-[3px] border-black rounded-2xl shadow-[8px_8px_0_#000] max-w-2xl w-full overflow-hidden"
+          >
+            <div className="px-4 py-2.5 bg-[#ffd400] border-b-[3px] border-black flex items-center justify-between gap-2">
+              <span className="font-mono-code font-black text-xs text-black truncate">
+                {lightboxImage.caption}
+              </span>
+              <button
+                type="button"
+                onClick={() => setLightboxImage(null)}
+                className="p-1 rounded bg-white hover:bg-[#ff66a3] border-2 border-black cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-3 bg-[#0c0a1d] flex items-center justify-center">
+              <img
+                src={lightboxImage.url}
+                alt={lightboxImage.caption}
+                className="max-h-[72vh] w-auto rounded-lg border-2 border-black"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

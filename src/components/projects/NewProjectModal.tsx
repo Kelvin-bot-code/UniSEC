@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   ExternalLink,
@@ -32,6 +32,7 @@ import {
   GitHubRepoSnapshot,
 } from '../../lib/githubApi';
 import { sounds } from '../../lib/soundEffects';
+import { searchRealStudents } from '../../lib/studentDirectory';
 
 interface NewProjectModalProps {
   isOpen: boolean;
@@ -101,20 +102,46 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const [directoryHits, setDirectoryHits] = useState<UserProfile[]>([]);
+
+  useEffect(() => {
+    const q = memberSearch.trim();
+    if (q.length < 2) {
+      setDirectoryHits([]);
+      return;
+    }
+    let active = true;
+    searchRealStudents(q, 8).then((res) => {
+      if (active) setDirectoryHits(res);
+    });
+    return () => {
+      active = false;
+    };
+  }, [memberSearch]);
+
   const filteredCandidates = useMemo(() => {
     const q = memberSearch.trim().toLowerCase();
-    return allUsers
+    const live = allUsers
       .filter((u: UserProfile) => u.alias !== currentUser.alias)
       .filter((u: UserProfile) => {
         if (!q) return true;
         return (
           u.alias.toLowerCase().includes(q) ||
+          u.legal_name.toLowerCase().includes(q) ||
           u.dept.toLowerCase().includes(q) ||
           u.skills.some((s) => s.toLowerCase().includes(q))
         );
-      })
-      .slice(0, 8);
-  }, [allUsers, memberSearch, currentUser.alias]);
+      });
+    const seen = new Set<string>();
+    const combined: UserProfile[] = [];
+    for (const u of [...live, ...directoryHits]) {
+      if (u.alias !== currentUser.alias && !seen.has(u.alias)) {
+        seen.add(u.alias);
+        combined.push(u);
+      }
+    }
+    return combined.slice(0, 10);
+  }, [allUsers, directoryHits, memberSearch, currentUser.alias]);
 
   if (!isOpen) return null;
 
