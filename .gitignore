@@ -1,0 +1,22 @@
+# Dependencies & Build Outputs
+node_modules/
+dist/
+.vite/
+
+# Local Environment Secrets (Never commit API keys)
+.env
+.env.local
+.env.*.local
+
+# Deployment & Editor caches
+.vercel
+.netlify
+.DS_Store
+Thumbs.db
+desktop.ini
+._*
+*.log
+
+# Raw asset packs (used subsets live in public/)
+/font/
+/UI/

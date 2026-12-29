@@ -1,0 +1,329 @@
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Outfit:wght@500;600;700;800;900&family=Inter:wght@400;500;600;700&display=swap');
+
+@font-face {
+  font-family: 'MangoGrotesque';
+  src: url('/fonts/MangoGrotesque-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'MangoGrotesque';
+  src: url('/fonts/MangoGrotesque-Medium.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'MangoGrotesque';
+  src: url('/fonts/MangoGrotesque-SemiBold.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'MangoGrotesque';
+  src: url('/fonts/MangoGrotesque-Bold.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'MangoGrotesque';
+  src: url('/fonts/MangoGrotesque-ExtraBold.woff2') format('woff2');
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'MangoGrotesque';
+  src: url('/fonts/MangoGrotesque-Black.woff2') format('woff2');
+  font-weight: 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    background-color: #E8E9ED;
+    color: #f1f5f9;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+    cursor: url('/ui/Cursor2_32px.png') 6 4, auto;
+  }
+
+  button:not(:disabled),
+  a,
+  [role="button"] {
+    cursor: url('/ui/Cursor2_32px.png') 6 4, pointer;
+  }
+
+  button:not(:disabled):active,
+  a:active,
+  [role="button"]:active {
+    cursor: url('/ui/Cursor2Clicked_32px.png') 6 4, pointer;
+  }
+}
+
+/* Custom Editorial & Display Fonts */
+.font-display {
+  font-family: 'MangoGrotesque', 'Outfit', sans-serif;
+  letter-spacing: 0.02em;
+  line-height: 0.94;
+}
+
+.font-anime {
+  font-family: 'Outfit', sans-serif;
+}
+
+.font-mono-code {
+  font-family: 'JetBrains Mono', monospace;
+}
+
+/* Tactile button press physics */
+button, [role="button"] {
+  transition: transform 0.12s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.15s ease, filter 0.15s ease;
+}
+button:active:not(:disabled), [role="button"]:active {
+  transform: translateY(1.5px) scale(0.98);
+}
+
+/* Subtle holographic sticker shimmer */
+@keyframes holoShimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.hologram-shimmer {
+  background: linear-gradient(
+    115deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.03) 25%,
+    rgba(99, 102, 241, 0.2) 45%,
+    rgba(244, 114, 182, 0.25) 50%,
+    rgba(56, 189, 248, 0.2) 55%,
+    rgba(255, 255, 255, 0.03) 75%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  background-size: 200% 100%;
+  animation: holoShimmer 6s infinite linear;
+}
+
+/* Realistic rubber stamp impact animation */
+@keyframes stampSlam {
+  0% { transform: scale(2.2) rotate(-14deg); opacity: 0; }
+  60% { transform: scale(0.92) rotate(-8deg); opacity: 1; }
+  100% { transform: scale(1) rotate(-8deg); opacity: 0.95; }
+}
+
+.stamp-effect {
+  animation: stampSlam 0.28s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+  display: inline-block;
+}
+
+/* Sleek Neo-Brutalist light editorial card over Swiss #E8E9ED canvas */
+.specular-card {
+  background: #ffffff;
+  color: #0b0f17;
+  border: 2.5px solid #000000;
+  box-shadow: 6px 6px 0px #000000;
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.specular-card:hover {
+  transform: translate(-2px, -2px);
+  box-shadow: 8px 8px 0px #000000;
+}
+
+/*
+ * From Uiverse.io by vaibhavchandranv - https://uiverse.io/vaibhavchandranv/swift-ladybug-51
+ * MIT License, Copyright (c) vaibhavchandranv (vaibhav chandra)
+ */
+.unisec-neo-window {
+  font-family: 'Montserrat', 'Inter', sans-serif;
+  border: 3px solid #000000;
+  box-shadow: 10px 10px 0 #000000;
+  border-radius: 16px;
+  overflow: hidden;
+  color: #0b0f17;
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
+}
+
+.unisec-neo-window:hover {
+  transform: translate(-3px, -3px);
+  box-shadow: 13px 13px 0 #000000;
+}
+
+.unisec-neo-window-head {
+  font-family: 'Montserrat', 'Inter', sans-serif;
+  font-size: 13px;
+  font-weight: 900;
+  width: 100%;
+  min-height: 36px;
+  background: #ffffff;
+  padding: 6px 14px;
+  color: #000000;
+  border-bottom: 3px solid #000000;
+}
+
+.unisec-neo-window-content {
+  padding: 16px 18px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.unisec-neo-window-btn {
+  padding: 8px 16px;
+  margin-top: 12px;
+  border: 3px solid #000000;
+  box-shadow: 3px 3px 0 #000000;
+  border-radius: 10px;
+  font-weight: 800;
+  font-size: 13px;
+  color: #000000;
+  background: #4ade80;
+  transition: all 0.25s ease;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.unisec-neo-window-btn:hover {
+  transform: translate(1.5px, 1.5px);
+  box-shadow: 1.5px 1.5px 0 #000000;
+  background: #1ac2ff;
+}
+
+.unisec-neo-window-btn:active {
+  transform: translate(3px, 3px);
+  box-shadow: 0 0 0 #000000;
+}
+
+/*
+ * From Uiverse.io by joe-watson-sbf - https://uiverse.io/joe-watson-sbf/rude-shrimp-21
+ * MIT License, Copyright (c) joe-watson-sbf (Joseph Watzson)
+ */
+.unisec-accordion-deck {
+  width: 100%;
+  min-height: 254px;
+  border-radius: 12px;
+  background: #212121;
+  border: 3px solid #000000;
+  box-shadow: 10px 10px 0 #000000;
+  display: flex;
+  gap: 6px;
+  padding: 8px;
+}
+
+.unisec-accordion-strip {
+  position: relative;
+  height: 100%;
+  min-height: 232px;
+  flex: 1;
+  overflow: hidden;
+  cursor: pointer;
+  border-radius: 6px;
+  transition: all 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+  background: #212121;
+  border: 1.5px solid #ff5a91;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 10px 8px;
+}
+
+.unisec-accordion-strip:hover,
+.unisec-accordion-strip.is-expanded {
+  flex: 4;
+  background: #141414;
+  border-color: #9eff00;
+  justify-content: flex-start;
+  align-items: flex-start;
+  padding: 14px;
+}
+
+.unisec-accordion-label {
+  min-width: 13em;
+  text-align: center;
+  transform: rotate(-90deg);
+  transition: all 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+  text-transform: uppercase;
+  color: #ff568e;
+  letter-spacing: 0.1em;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.unisec-accordion-strip:hover .unisec-accordion-label,
+.unisec-accordion-strip.is-expanded .unisec-accordion-label {
+  min-width: auto;
+  transform: rotate(0);
+  text-align: left;
+  color: #ff66a3;
+  margin-bottom: 8px;
+}
+
+.unisec-accordion-detail {
+  opacity: 0;
+  max-height: 0;
+  overflow: hidden;
+  transition: opacity 0.35s ease, max-height 0.45s ease;
+}
+
+.unisec-accordion-strip:hover .unisec-accordion-detail,
+.unisec-accordion-strip.is-expanded .unisec-accordion-detail {
+  opacity: 1;
+  max-height: 180px;
+}
+
+/* Pulse beacon */
+@keyframes radarSweep {
+  0% { transform: scale(0.8); opacity: 0.8; }
+  100% { transform: scale(2.4); opacity: 0; }
+}
+
+.radar-pip::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 9999px;
+  background: inherit;
+  animation: radarSweep 2s infinite ease-out;
+}
+
+/* Custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #090c13;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #1c2638;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #313f59;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.safe-area-pb {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}

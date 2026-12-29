@@ -1,0 +1,13 @@
+node_modules
+dist
+.vite
+.env
+.env.local
+.env.*.local
+font
+ui
+supabase
+button_sizes_px.txt
+DATABASE_SETUP_GUIDE.md
+README.md
+.netlify

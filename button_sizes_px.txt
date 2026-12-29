@@ -1,0 +1,145 @@
+BUTTON NAME - CATEGORY - SIZE IN PX
+
+================================================================================
+CATEGORY: Top Navbar Status Pills & Icons
+(Same pill border, rounded-lg, 12-14px font, 4px vertical padding)
+================================================================================
+U - Top Navbar Status Pills & Icons - 36px x 36px
+3 Vouches - Top Navbar Status Pills & Icons - 82px x 28px
+3w - Top Navbar Status Pills & Icons - 52px x 28px
+350 / 400 - Top Navbar Status Pills & Icons - 86px x 28px
+[QR Passport] - Top Navbar Status Pills & Icons - 30px x 28px
+[Persona Profile] - Top Navbar Status Pills & Icons - 30px x 28px
+
+
+================================================================================
+CATEGORY: Hero Primary & Secondary Actions
+(Header action buttons, rounded-xl, 14px bold font, 10px vertical padding)
+================================================================================
++ Post Intent Thread - Hero Primary & Secondary Actions - 170px x 42px
+Request Sub-Community - Hero Primary & Secondary Actions - 195px x 42px
+
+
+================================================================================
+CATEGORY: Mindset Topic Hub Filter Pills
+(Horizontal filter pills, rounded-xl, 12px bold font, 8px vertical padding)
+================================================================================
+All Mindsets (3) - Mindset Topic Hub Filter Pills - 112px x 34px
+Hackathons & Buildathons - Mindset Topic Hub Filter Pills - 192px x 34px
+Side Projects & Startups - Mindset Topic Hub Filter Pills - 185px x 34px
+Tech, AI & Gaming - Mindset Topic Hub Filter Pills - 152px x 34px
+Study & Exam Sprints - Mindset Topic Hub Filter Pills - 172px x 34px
+Rides & Campus Events - Mindset Topic Hub Filter Pills - 182px x 34px
+
+
+================================================================================
+CATEGORY: Intent Type Filter Pills
+(Secondary search filter pills, rounded-lg, 12px medium font, 6px vertical padding)
+================================================================================
+All Intents - Intent Type Filter Pills - 82px x 30px
+Teammates - Intent Type Filter Pills - 90px x 30px
+Idea Pitches - Intent Type Filter Pills - 95px x 30px
+Study Sprints - Intent Type Filter Pills - 102px x 30px
+Ride Splits - Intent Type Filter Pills - 85px x 30px
+
+
+================================================================================
+CATEGORY: Thread Card Action Buttons
+(Bottom-right action on thread cards, rounded-lg, 12px bold font, 6px vertical padding)
+================================================================================
+Apply / Squad -> - Thread Card Action Buttons - 120px x 32px
+View Squad 🔒 - Thread Card Action Buttons - 120px x 32px
+
+
+================================================================================
+CATEGORY: Persistent Bottom Navigation Tabs
+(Fixed bottom bar tabs, rounded-xl, 11px font with 20px icon)
+================================================================================
+Mindsets & Squads - Persistent Bottom Navigation Tabs - 84px x 48px
+Classmate Match - Persistent Bottom Navigation Tabs - 84px x 48px
+Campus Bingo - Persistent Bottom Navigation Tabs - 84px x 48px
+2.5D Anime Hangout - Persistent Bottom Navigation Tabs - 84px x 48px
+
+
+================================================================================
+CATEGORY: Sub-View Segmented Toggle Tabs
+(Two-segment toggle pill, rounded-lg, 12px semibold font, 6px vertical padding)
+================================================================================
+3x3 Bingo Grid - Sub-View Segmented Toggle Tabs - 270px x 32px
+Campus Friends (1) - Sub-View Segmented Toggle Tabs - 270px x 32px
+Squad Roster (N) - Sub-View Segmented Toggle Tabs - 240px x 32px
+Private Chat (N) - Sub-View Segmented Toggle Tabs - 240px x 32px
+Switch Active Persona - Sub-View Segmented Toggle Tabs - 195px x 32px
+Register New Student - Sub-View Segmented Toggle Tabs - 195px x 32px
+
+
+================================================================================
+CATEGORY: Primary Action & Submit Buttons
+(Full-width or large CTA buttons, rounded-xl, 12-14px bold/black font)
+================================================================================
+Lock In Answer - Primary Action & Submit Buttons - 280px x 32px
+Propose Name Reveal (+50 🪙) - Primary Action & Submit Buttons - 210px x 36px
+Lock Squad & Reveal Real Identities - Primary Action & Submit Buttons - 472px x 42px
+Send Squad Pitch - Primary Action & Submit Buttons - 472px x 36px
+Publish Intent Thread Under @alias - Primary Action & Submit Buttons - 440px x 40px
+Submit Request ($0 Cost Flow) - Primary Action & Submit Buttons - 380px x 40px
+Create Account Under @alias - Primary Action & Submit Buttons - 380px x 40px
+
+
+================================================================================
+CATEGORY: In-Card Micro Actions
+(Small inline helper actions inside cards, rounded-md/lg, 11-12px bold font)
+================================================================================
+Tap to Scan - In-Card Micro Actions - 72px x 20px
+(Simulate peer submitting reply) - In-Card Micro Actions - 180px x 20px
+Accept - In-Card Micro Actions - 78px x 28px
+✓ Showed Up (+25🪙) - In-Card Micro Actions - 115px x 26px
+Flag No-Show (-10%) - In-Card Micro Actions - 115px x 26px
+Vouch Peer - In-Card Micro Actions - 85px x 26px
+Vouch -> - In-Card Micro Actions - 85px x 34px
+Scan QR -> - In-Card Micro Actions - 330px x 34px
+
+
+================================================================================
+CATEGORY: Hangout Sub-Navigation Tabs
+(Top sub-nav in 2.5D Hangout tab, rounded-xl, 12px bold font, 6px vertical padding)
+================================================================================
+2.5D Anime Rooftop - Hangout Sub-Navigation Tabs - 150px x 32px
+Cosmetics Shop - Hangout Sub-Navigation Tabs - 130px x 32px
+Department Wars - Hangout Sub-Navigation Tabs - 140px x 32px
+Trust Engine (V2) - Hangout Sub-Navigation Tabs - 135px x 32px
+
+
+================================================================================
+CATEGORY: Hangout & Game Table Controls
+(Interactive game table triggers, room code pill, audio toggle, and mode switches)
+================================================================================
+Room: UNIS-7X - Hangout & Game Table Controls - 125px x 28px
+[Volume Mute/Unmute] - Hangout & Game Table Controls - 28px x 28px
+Chill (Free) - Hangout & Game Table Controls - 65px x 24px
+Stakes 🪙 - Hangout & Game Table Controls - 65px x 24px
+Start Chill Match - Hangout & Game Table Controls - 340px x 44px
+🎲 Roll 2 Dice Now - Hangout & Game Table Controls - 175px x 42px
+
+
+================================================================================
+CATEGORY: Chat Input Send Buttons
+(Rounded send trigger icons at the end of text inputs)
+================================================================================
+[Send Message] (Squad Chat) - Chat Input Send Buttons - 44px x 34px
+[Send Message] (Classmate DM) - Chat Input Send Buttons - 48px x 34px
+
+
+================================================================================
+CATEGORY: Modal & Drawer Header Close Buttons
+(Corner dismiss buttons, rounded-lg, 20px X icon)
+================================================================================
+[X Close] (Squad Drawer) - Modal & Drawer Header Close Buttons - 28px x 28px
+[X Close] (Auth Modal) - Modal & Drawer Header Close Buttons - 28px x 28px
+[X Close] (Vouch Modal) - Modal & Drawer Header Close Buttons - 28px x 28px
+[X Close] (QR Passport Modal) - Modal & Drawer Header Close Buttons - 28px x 28px
+[X Close] (Coin Ledger Modal) - Modal & Drawer Header Close Buttons - 28px x 28px
+[X Close] (New Thread Modal) - Modal & Drawer Header Close Buttons - 28px x 28px
+[X Close] (Request Community Modal) - Modal & Drawer Header Close Buttons - 28px x 28px
+[X Close] (QR Scanner Modal) - Modal & Drawer Header Close Buttons - 28px x 28px
+[X Close] (Game Modal) - Modal & Drawer Header Close Buttons - 28px x 28px
