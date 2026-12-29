@@ -96,7 +96,7 @@ const AppContent: React.FC = () => {
       </div>
 
       {/* Main Container */}
-      <main className="relative z-10 flex-1 max-w-5xl w-full mx-auto px-3 sm:px-5 py-5 mb-28 sm:mb-32">
+      <main className="relative flex-1 max-w-5xl w-full mx-auto px-3 sm:px-5 py-5 mb-28 sm:mb-32">
         <Suspense fallback={<TabLoader />}>
           {activeTab === 'communities' && (
             <CommunityHub

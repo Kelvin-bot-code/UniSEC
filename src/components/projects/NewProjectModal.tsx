@@ -1,7 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Check,
+  ExternalLink,
   GitBranch,
   Globe,
+  KeyRound,
   Loader2,
   Lock,
   Plus,
@@ -19,14 +22,24 @@ import {
   generateProjectBlueprintFromGitHubWithAI,
   generateProjectIdeaWithAI,
 } from '../../lib/geminiProjects';
-import { fetchGitHubRepoSnapshot, GitHubRepoSnapshot } from '../../lib/githubApi';
+import {
+  connectGitHubWithToken,
+  createGitHubRepoForOwner,
+  fetchGitHubRepoSnapshot,
+  GITHUB_CREATE_TOKEN_URL,
+  GitHubAuthProfile,
+  GitHubRepoListItem,
+  GitHubRepoSnapshot,
+} from '../../lib/githubApi';
 import { sounds } from '../../lib/soundEffects';
 
 interface NewProjectModalProps {
   isOpen: boolean;
   onClose: () => void;
   apiKey: string;
-  githubToken: string;
+  ghAuth: GitHubAuthProfile | null;
+  ghRepos: GitHubRepoListItem[];
+  onConnectedGitHub: (auth: GitHubAuthProfile) => Promise<void>;
   onCreated: (project: MiniProject) => Promise<void>;
   onOpenApiKeyPrompt: () => void;
 }
@@ -45,7 +58,9 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
   isOpen,
   onClose,
   apiKey,
-  githubToken,
+  ghAuth,
+  ghRepos,
+  onConnectedGitHub,
   onCreated,
   onOpenApiKeyPrompt,
 }) => {
@@ -54,6 +69,12 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
   const [githubUrlInput, setGithubUrlInput] = useState('');
   const [importedSnapshot, setImportedSnapshot] = useState<GitHubRepoSnapshot | null>(null);
   const [isImportingGh, setIsImportingGh] = useState(false);
+
+  // Direct GitHub auth & repo creation under idea creator's ownership
+  const [createOnGitHub, setCreateOnGitHub] = useState(true);
+  const [repoPrivacy, setRepoPrivacy] = useState<'public' | 'private'>('public');
+  const [inlineGhToken, setInlineGhToken] = useState('');
+  const [isConnectingGh, setIsConnectingGh] = useState(false);
 
   const [domain, setDomain] = useState('All');
   const [roughIdea, setRoughIdea] = useState('');
@@ -97,9 +118,28 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleImportFromGitHub = async () => {
-    if (!githubUrlInput.trim()) {
-      setErrorMsg('Enter a GitHub repository URL or "owner/repo".');
+  const ownerAlias = isAuthenticated ? currentUser.alias : 'guest_builder';
+
+  const handleQuickAuthToken = async () => {
+    if (!inlineGhToken.trim()) return;
+    sounds.playClick();
+    setIsConnectingGh(true);
+    setErrorMsg(null);
+    try {
+      const auth = await connectGitHubWithToken(inlineGhToken);
+      await onConnectedGitHub(auth);
+      setInlineGhToken('');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not verify GitHub token.');
+    } finally {
+      setIsConnectingGh(false);
+    }
+  };
+
+  const handleImportFromGitHub = async (explicitRepo?: string) => {
+    const target = explicitRepo?.trim() || githubUrlInput.trim();
+    if (!target) {
+      setErrorMsg('Enter a GitHub repository URL or select one above.');
       return;
     }
 
@@ -108,8 +148,10 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
     setIsImportingGh(true);
 
     try {
-      const snapshot = await fetchGitHubRepoSnapshot(githubUrlInput, githubToken);
+      const snapshot = await fetchGitHubRepoSnapshot(target, ghAuth?.token);
       setImportedSnapshot(snapshot);
+      setCreateOnGitHub(false);
+      setGithubUrlInput(snapshot.repoFullName);
       setTechStackInput(snapshot.languages.join(', ') || 'TypeScript');
 
       if (apiKey.trim()) {
@@ -157,7 +199,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
       setAiNextPriority(idea.aiNextPriority);
       if (idea.domain) setDomain(idea.domain);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Could not generate project idea. Check your Gemini key.');
+      setErrorMsg(err?.message || 'Could not generate project idea.');
     } finally {
       setIsGenerating(false);
     }
@@ -177,7 +219,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !problemStatement.trim()) {
-      setErrorMsg('Enter a title and problem statement, import a GitHub repo, or generate an AI idea.');
+      setErrorMsg('Enter a title and problem statement, pick a GitHub repo, or click Give Me an Idea.');
       return;
     }
 
@@ -186,9 +228,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
     setErrorMsg(null);
 
     try {
-      const ownerAlias = isAuthenticated ? currentUser.alias : 'guest_builder';
       const membersSet = Array.from(new Set([ownerAlias, ...selectedMembers]));
-
       const now = Date.now();
       const validNeurons = neurons
         .filter((n) => n.label.trim())
@@ -202,18 +242,44 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
           contributors: n.progress && n.progress > 0 ? [ownerAlias] : [],
         }));
 
-      const githubBinding: GitHubRepoBinding | undefined = importedSnapshot
+      let finalSnapshot = importedSnapshot;
+
+      // Direct GitHub Repo Creation under the idea creator's own GitHub account!
+      if (!finalSnapshot && createOnGitHub && ghAuth?.token) {
+        const readmeMd = `# ${title.trim()}
+
+> Created by **@${ownerAlias}** (GitHub: **@${ghAuth.login}**) on UniSEC Build Lab
+
+## Problem Statement
+${problemStatement.trim()}
+
+## Tech Stack
+${techStackInput}
+
+## 3D Neural Milestones
+${validNeurons.map((n) => `- [ ] **${n.label}** (${n.roleHint} • ${n.weight}% weight)`).join('\n')}
+`;
+        finalSnapshot = await createGitHubRepoForOwner({
+          token: ghAuth.token,
+          repoName: title.trim(),
+          description: problemStatement.trim(),
+          isPrivate: repoPrivacy === 'private' || visibility === 'private',
+          readmeMarkdown: readmeMd,
+        });
+      }
+
+      const githubBinding: GitHubRepoBinding | undefined = finalSnapshot
         ? {
-            repoFullName: importedSnapshot.repoFullName,
-            htmlUrl: importedSnapshot.htmlUrl,
-            defaultBranch: importedSnapshot.defaultBranch,
-            stars: importedSnapshot.stars,
-            openIssues: importedSnapshot.openIssues,
-            isPrivate: importedSnapshot.isPrivate,
+            repoFullName: finalSnapshot.repoFullName,
+            htmlUrl: finalSnapshot.htmlUrl,
+            defaultBranch: finalSnapshot.defaultBranch,
+            stars: finalSnapshot.stars,
+            openIssues: finalSnapshot.openIssues,
+            isPrivate: finalSnapshot.isPrivate,
             lastSyncedAt: now,
-            lastSyncedSha: importedSnapshot.recentCommits[0]?.sha,
-            rootPaths: importedSnapshot.rootPaths,
-            recentCommits: importedSnapshot.recentCommits,
+            lastSyncedSha: finalSnapshot.recentCommits[0]?.sha,
+            rootPaths: finalSnapshot.rootPaths,
+            recentCommits: finalSnapshot.recentCommits,
           }
         : undefined;
 
@@ -241,7 +307,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
         overallProgress: computeOverallProgress(validNeurons),
         aiHealthScore,
         aiReviewNote:
-          aiReviewNote || 'Project initialized. Push commits to GitHub or log milestone work to trigger AI review.',
+          aiReviewNote || 'Project created. Push commits to GitHub or submit milestone work for AI review.',
         aiNextPriority:
           aiNextPriority || `Kick off with "${validNeurons[0]?.label || 'Milestone 1'}".`,
         createdAt: now,
@@ -259,12 +325,18 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm animate-fade-in">
-      <div className="bg-white border-[3px] border-black rounded-2xl w-full max-w-2xl overflow-hidden shadow-[10px_10px_0_#000] flex flex-col max-h-[92vh] text-black">
+      <div className="bg-white border-[3px] border-black rounded-2xl w-full max-w-2xl overflow-hidden shadow-[10px_10px_0_#000] flex flex-col max-h-[90vh] text-black">
         {/* Header */}
         <div className="p-4 border-b-[3px] border-black flex items-center justify-between bg-[#9eff00]">
-          <div className="font-display font-black text-2xl sm:text-3xl text-black uppercase flex items-center gap-2">
-            <GitBranch className="w-5 h-5" />
-            <span>New Project / Connect GitHub</span>
+          <div>
+            <div className="font-display font-black text-2xl sm:text-3xl text-black uppercase flex items-center gap-2">
+              <GitBranch className="w-5 h-5" />
+              <span>New Project / Connect GitHub</span>
+            </div>
+            <div className="text-[11px] font-mono-code font-black text-black/80">
+              Creator &amp; Owner: @{ownerAlias}
+              {ghAuth ? ` • GitHub @${ghAuth.login}` : ''}
+            </div>
           </div>
           <button
             onClick={onClose}
@@ -275,45 +347,12 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
         </div>
 
         <form onSubmit={handleCreateProject} className="p-5 overflow-y-auto space-y-4 bg-[#fcfbf6] flex-1">
-          {/* Option 1: Real GitHub Repository Importer */}
-          <div className="p-3.5 rounded-xl bg-white border-2 border-black shadow-[3px_3px_0_#000] space-y-2">
-            <div className="flex items-center justify-between text-xs font-anime font-black text-black">
-              <span className="flex items-center gap-1.5">
-                <GitBranch className="w-4 h-4" />
-                Connect Live GitHub Repository
-              </span>
-              {importedSnapshot && (
-                <span className="px-2 py-0.5 rounded bg-[#9eff00] border border-black text-[10px] font-mono-code">
-                  Synced: {importedSnapshot.repoFullName} ({importedSnapshot.recentCommits.length} commits)
-                </span>
-              )}
-            </div>
-            <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="text"
-                value={githubUrlInput}
-                onChange={(e) => setGithubUrlInput(e.target.value)}
-                placeholder="Paste https://github.com/owner/repo or owner/repo"
-                className="flex-1 px-3 py-2 rounded-lg bg-[#f4f4f0] border-2 border-black text-xs font-mono-code font-bold focus:outline-none"
-              />
-              <button
-                type="button"
-                disabled={isImportingGh}
-                onClick={handleImportFromGitHub}
-                className="px-3.5 py-2 rounded-lg bg-black hover:bg-slate-800 text-[#1ac2ff] border-2 border-black text-xs font-anime font-black flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60"
-              >
-                {isImportingGh ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <GitBranch className="w-3.5 h-3.5" />}
-                <span>{isImportingGh ? 'Fetching & Mapping...' : 'Fetch Repo & Map Neurons'}</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Option 2: AI Idea Generator Strip */}
+          {/* Option 1: AI Idea Generator (Creates under creator's ownership!) */}
           <div className="p-3.5 rounded-xl bg-[#ffd400] border-2 border-black shadow-[3px_3px_0_#000] space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-anime font-black text-black flex items-center gap-1.5">
                 <Wand2 className="w-4 h-4" />
-                Or Generate New Idea With AI
+                Give Me an Idea (Under @{ownerAlias})
               </span>
               <div className="flex items-center gap-1.5">
                 <select
@@ -334,7 +373,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                   className="px-3 py-1.5 rounded-lg bg-black hover:bg-slate-800 text-[#9eff00] border-2 border-black text-[11px] font-anime font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                 >
                   {isGenerating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-                  <span>Give Me an Idea</span>
+                  <span>Generate Idea</span>
                 </button>
               </div>
             </div>
@@ -354,6 +393,120 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                 className="px-3 py-1.5 rounded-lg bg-white hover:bg-[#1ac2ff] disabled:opacity-50 border-2 border-black text-[11px] font-mono-code font-black shrink-0 cursor-pointer"
               >
                 Sharpen →
+              </button>
+            </div>
+          </div>
+
+          {/* Option 2: Direct GitHub Repo Connection OR Direct Create */}
+          <div className="p-3.5 rounded-xl bg-white border-2 border-black shadow-[3px_3px_0_#000] space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-anime font-black text-black">
+              <span className="flex items-center gap-1.5">
+                <GitBranch className="w-4 h-4" />
+                GitHub Ownership &amp; Sync
+              </span>
+              {ghAuth ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#9eff00] border border-black text-[10px] font-mono-code">
+                  <Check className="w-3 h-3" /> Connected: @{ghAuth.login}
+                </span>
+              ) : (
+                <a
+                  href={GITHUB_CREATE_TOKEN_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#e0f2fe] hover:bg-[#ffd400] border border-black text-[10px] font-mono-code font-black"
+                >
+                  <KeyRound className="w-3 h-3" /> Get 1-Click GitHub Auth Key <ExternalLink className="w-2.5 h-2.5" />
+                </a>
+              )}
+            </div>
+
+            {!ghAuth && (
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="password"
+                  value={inlineGhToken}
+                  onChange={(e) => setInlineGhToken(e.target.value)}
+                  placeholder="Paste GitHub token (ghp_...) to auto-create repos under your account..."
+                  className="flex-1 px-3 py-1.5 rounded-lg bg-[#f4f4f0] border-2 border-black text-xs font-mono-code focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={isConnectingGh || !inlineGhToken.trim()}
+                  onClick={handleQuickAuthToken}
+                  className="px-3 py-1.5 rounded-lg bg-black text-[#1ac2ff] border-2 border-black text-[11px] font-anime font-black cursor-pointer disabled:opacity-50 shrink-0"
+                >
+                  {isConnectingGh ? 'Checking...' : 'Connect GitHub'}
+                </button>
+              </div>
+            )}
+
+            {/* If user connected GitHub, let them auto-create a brand new repo under their ownership */}
+            {ghAuth?.token && !importedSnapshot && (
+              <div className="p-2.5 rounded-lg bg-[#dcfce7] border border-black flex flex-wrap items-center justify-between gap-2 text-xs">
+                <label className="flex items-center gap-2 font-bold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={createOnGitHub}
+                    onChange={(e) => setCreateOnGitHub(e.target.checked)}
+                    className="w-4 h-4 accent-black"
+                  />
+                  <span>Auto-create repo directly under <strong>@{ghAuth.login}</strong> (+ README.md)</span>
+                </label>
+                {createOnGitHub && (
+                  <select
+                    value={repoPrivacy}
+                    onChange={(e) => setRepoPrivacy(e.target.value as 'public' | 'private')}
+                    className="bg-white border border-black rounded px-2 py-0.5 text-[11px] font-mono-code font-black"
+                  >
+                    <option value="public">Public Repo</option>
+                    <option value="private">Private Repo</option>
+                  </select>
+                )}
+              </div>
+            )}
+
+            {/* Quick pick existing GitHub repo OR paste URL */}
+            {ghRepos.length > 0 && (
+              <div className="space-y-1">
+                <div className="text-[10px] font-mono-code font-black text-slate-600 uppercase">
+                  Or Import Existing Repository:
+                </div>
+                <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                  {ghRepos.slice(0, 12).map((repo) => (
+                    <button
+                      key={repo.fullName}
+                      type="button"
+                      disabled={isImportingGh}
+                      onClick={() => handleImportFromGitHub(repo.fullName)}
+                      className={`px-2.5 py-1 rounded-lg border border-black text-[11px] font-mono-code font-bold cursor-pointer ${
+                        importedSnapshot?.repoFullName === repo.fullName
+                          ? 'bg-[#9eff00]'
+                          : 'bg-[#f4f4f0] hover:bg-[#ffd400]'
+                      }`}
+                    >
+                      {repo.isPrivate ? '🔒 ' : ''}{repo.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={githubUrlInput}
+                onChange={(e) => setGithubUrlInput(e.target.value)}
+                placeholder="Or paste existing repo: https://github.com/owner/repo"
+                className="flex-1 px-3 py-1.5 rounded-lg bg-[#f4f4f0] border-2 border-black text-xs font-mono-code font-bold focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={isImportingGh || !githubUrlInput.trim()}
+                onClick={() => handleImportFromGitHub()}
+                className="px-3 py-1.5 rounded-lg bg-black hover:bg-slate-800 disabled:opacity-50 text-white border-2 border-black text-[11px] font-anime font-black flex items-center justify-center gap-1 shrink-0 cursor-pointer"
+              >
+                {isImportingGh ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <GitBranch className="w-3.5 h-3.5" />}
+                <span>{isImportingGh ? 'Fetching...' : 'Import Existing'}</span>
               </button>
             </div>
           </div>
@@ -404,7 +557,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
 
           {/* Visibility: Public / Selected / Private */}
           <div className="space-y-2">
-            <label className="block text-[11px] font-mono-code font-black">Visibility &amp; Contributors</label>
+            <label className="block text-[11px] font-mono-code font-black">Contributors &amp; Access</label>
             <div className="grid grid-cols-3 gap-2">
               {(
                 [
@@ -440,7 +593,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
             {(visibility === 'selected' || visibility === 'private') && (
               <div className="p-3 rounded-xl bg-white border-2 border-black space-y-2">
                 <div className="flex items-center justify-between text-[11px] font-mono-code font-black">
-                  <span>Selected Team (@aliases):</span>
+                  <span>Allowed Team (@aliases):</span>
                   <span className="text-indigo-700">{selectedMembers.length} active</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -450,7 +603,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#ffd400] border border-black text-[11px] font-mono-code font-black"
                     >
                       @{alias}
-                      {alias !== currentUser.alias && (
+                      {alias !== ownerAlias && (
                         <button type="button" onClick={() => toggleMember(alias)} className="hover:text-rose-700 cursor-pointer">
                           ×
                         </button>
@@ -550,7 +703,13 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
             className="unisec-neo-window-btn w-full justify-center !mt-2 disabled:opacity-60"
           >
             {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-            <span>{importedSnapshot ? 'Create Linked GitHub Project' : 'Launch Mini Project'}</span>
+            <span>
+              {importedSnapshot
+                ? `Create Project Under @${ownerAlias}`
+                : createOnGitHub && ghAuth?.token
+                ? `Create Repo Under @${ghAuth.login} & Launch`
+                : `Create Project Under @${ownerAlias}`}
+            </span>
           </button>
         </form>
       </div>

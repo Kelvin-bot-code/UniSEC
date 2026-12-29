@@ -44,7 +44,16 @@ import {
   syncGitHubRepoWithAI,
   upsertSharedProject,
 } from '../../lib/geminiProjects';
-import { fetchGitHubRepoSnapshot, getSavedGitHubToken, saveGitHubToken } from '../../lib/githubApi';
+import {
+  connectGitHubWithToken,
+  fetchGitHubRepoSnapshot,
+  getGitHubAuth,
+  GITHUB_CREATE_TOKEN_URL,
+  GitHubAuthProfile,
+  GitHubRepoListItem,
+  listGitHubUserRepos,
+  saveGitHubAuth,
+} from '../../lib/githubApi';
 import { sounds } from '../../lib/soundEffects';
 
 const DROP_OUT_PENALTY_COINS = 40;
@@ -114,12 +123,15 @@ export const ProjectsHub: React.FC = () => {
   const [filterMode, setFilterMode] = useState<'all' | 'public' | 'team' | 'mine'>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Keys Drawer (Dedicated Projects Gemini API Key + Optional GitHub Token)
+  // Keys Drawer (Dedicated Projects Gemini API Key + Per-User Direct GitHub Auth)
   const [apiKey, setApiKey] = useState<string>(() => getProjectsGeminiKey());
   const [keyInput, setKeyInput] = useState<string>(() => getProjectsGeminiKey());
   const [hasCustomKey, setHasCustomKey] = useState<boolean>(() => hasCustomProjectsGeminiKey());
-  const [githubToken, setGithubToken] = useState<string>(() => getSavedGitHubToken());
-  const [ghTokenInput, setGhTokenInput] = useState<string>(() => getSavedGitHubToken());
+  const [ghAuth, setGhAuth] = useState<GitHubAuthProfile | null>(null);
+  const [ghTokenInput, setGhTokenInput] = useState('');
+  const [ghUsernameInput, setGhUsernameInput] = useState('');
+  const [ghRepos, setGhRepos] = useState<GitHubRepoListItem[]>([]);
+  const [isConnectingGh, setIsConnectingGh] = useState(false);
   const [showSettingsDrawer, setShowSettingsDrawer] = useState(false);
 
   // Quick Connect GitHub State
@@ -158,6 +170,18 @@ export const ProjectsHub: React.FC = () => {
   }, []);
 
   const myAlias = isAuthenticated ? currentUser.alias : 'guest_builder';
+
+  useEffect(() => {
+    const stored = getGitHubAuth(myAlias);
+    setGhAuth(stored);
+    if (stored) {
+      listGitHubUserRepos({ token: stored.token, username: stored.login })
+        .then(setGhRepos)
+        .catch(() => setGhRepos([]));
+    } else {
+      setGhRepos([]);
+    }
+  }, [myAlias]);
 
   const visibleProjects = useMemo(() => {
     return projects.filter((p) => {
@@ -295,27 +319,89 @@ export const ProjectsHub: React.FC = () => {
     return Object.values(map).sort((a, b) => b.netCoins - a.netCoins || b.merges - a.merges);
   }, [projects]);
 
-  const handleSaveCredentials = (e: React.FormEvent) => {
-    e.preventDefault();
-    saveProjectsGeminiKey(keyInput);
-    saveGitHubToken(ghTokenInput);
-    setApiKey(getProjectsGeminiKey());
-    setHasCustomKey(hasCustomProjectsGeminiKey());
-    setGithubToken(getSavedGitHubToken());
-    setShowSettingsDrawer(false);
-    sounds.playClick();
-    setNotice({ type: 'ok', text: 'Updated Projects AI key & GitHub credentials.' });
+  const handleConnectedGitHub = async (auth: GitHubAuthProfile) => {
+    saveGitHubAuth(myAlias, auth);
+    setGhAuth(auth);
+    const repos = await listGitHubUserRepos({ token: auth.token, username: auth.login }).catch(() => []);
+    setGhRepos(repos);
+    setNotice({
+      type: 'ok',
+      text: `Connected GitHub @${auth.login} under @${myAlias} (${repos.length} repos loaded).`,
+    });
   };
 
-  const handleQuickGitHubImport = async (e: React.FormEvent) => {
+  const handleSaveCredentials = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!quickRepoUrl.trim()) return;
+    sounds.playClick();
+    saveProjectsGeminiKey(keyInput);
+    setApiKey(getProjectsGeminiKey());
+    setHasCustomKey(hasCustomProjectsGeminiKey());
+
+    if (ghTokenInput.trim()) {
+      setIsConnectingGh(true);
+      try {
+        const auth = await connectGitHubWithToken(ghTokenInput);
+        await handleConnectedGitHub(auth);
+        setGhTokenInput('');
+        setShowSettingsDrawer(false);
+      } catch (err: any) {
+        setNotice({ type: 'err', text: err?.message || 'GitHub auth failed.' });
+      } finally {
+        setIsConnectingGh(false);
+      }
+      return;
+    }
+
+    if (ghUsernameInput.trim()) {
+      setIsConnectingGh(true);
+      try {
+        const uname = ghUsernameInput.trim().replace(/^@/, '');
+        const repos = await listGitHubUserRepos({ username: uname });
+        const profile: GitHubAuthProfile = {
+          login: uname,
+          avatarUrl: '',
+          htmlUrl: `https://github.com/${uname}`,
+        };
+        saveGitHubAuth(myAlias, profile);
+        setGhAuth(profile);
+        setGhRepos(repos);
+        setGhUsernameInput('');
+        setShowSettingsDrawer(false);
+        setNotice({ type: 'ok', text: `Loaded ${repos.length} public repos from @${uname}.` });
+      } catch (err: any) {
+        setNotice({ type: 'err', text: err?.message || 'Could not find GitHub username.' });
+      } finally {
+        setIsConnectingGh(false);
+      }
+      return;
+    }
+
+    setShowSettingsDrawer(false);
+    setNotice({ type: 'ok', text: 'Updated Projects AI key.' });
+  };
+
+  const handleDisconnectGitHub = () => {
+    sounds.playClick();
+    saveGitHubAuth(myAlias, null);
+    setGhAuth(null);
+    setGhRepos([]);
+    setNotice({ type: 'ok', text: `Disconnected GitHub from @${myAlias}.` });
+  };
+
+  const handleQuickGitHubImport = async (eOrRepo: React.FormEvent | string) => {
+    let targetRepo = quickRepoUrl;
+    if (typeof eOrRepo === 'string') {
+      targetRepo = eOrRepo;
+    } else {
+      eOrRepo.preventDefault();
+    }
+    if (!targetRepo.trim()) return;
     sounds.playClick();
     setIsQuickConnecting(true);
     setNotice(null);
 
     try {
-      const snapshot = await fetchGitHubRepoSnapshot(quickRepoUrl, githubToken);
+      const snapshot = await fetchGitHubRepoSnapshot(targetRepo, ghAuth?.token);
       const now = Date.now();
       const ownerAlias = myAlias;
 
@@ -416,7 +502,7 @@ export const ProjectsHub: React.FC = () => {
     setNotice(null);
 
     try {
-      const snapshot = await fetchGitHubRepoSnapshot(targetRepo, githubToken);
+      const snapshot = await fetchGitHubRepoSnapshot(targetRepo, ghAuth?.token);
       const now = Date.now();
 
       let updatedNeurons = project.neurons;
@@ -753,11 +839,11 @@ export const ProjectsHub: React.FC = () => {
             <button
               onClick={() => setShowSettingsDrawer((prev) => !prev)}
               className={`px-3 py-1.5 rounded-xl border-2 border-black shadow-[2px_2px_0_#000] text-[11px] font-mono-code font-black flex items-center gap-1.5 cursor-pointer ${
-                hasCustomKey || githubToken ? 'bg-[#1ac2ff] text-black' : 'bg-[#f4f4f0] text-black hover:bg-[#ffd400]'
+                ghAuth ? 'bg-[#1ac2ff] text-black' : hasCustomKey ? 'bg-[#e0f2fe] text-black' : 'bg-[#f4f4f0] text-black hover:bg-[#ffd400]'
               }`}
             >
-              <KeyRound className="w-3.5 h-3.5" />
-              <span>API &amp; GitHub Keys</span>
+              <GitBranch className="w-3.5 h-3.5" />
+              <span>{ghAuth ? `@${ghAuth.login}` : 'Connect GitHub / AI'}</span>
             </button>
 
             <button
@@ -800,27 +886,68 @@ export const ProjectsHub: React.FC = () => {
         </div>
 
         {showSettingsDrawer && (
-          <form onSubmit={handleSaveCredentials} className="mt-4 pt-3 border-t-2 border-black/15 grid grid-cols-1 sm:grid-cols-12 gap-2">
-            <input
-              type="password"
-              value={keyInput}
-              onChange={(e) => setKeyInput(e.target.value)}
-              placeholder="Projects Gemini API key..."
-              className="sm:col-span-5 px-3 py-2 rounded-xl bg-white border-2 border-black text-xs font-mono-code text-black focus:outline-none"
-            />
-            <input
-              type="password"
-              value={ghTokenInput}
-              onChange={(e) => setGhTokenInput(e.target.value)}
-              placeholder="Optional GitHub Token (for private repos)"
-              className="sm:col-span-5 px-3 py-2 rounded-xl bg-white border-2 border-black text-xs font-mono-code text-black focus:outline-none"
-            />
-            <button
-              type="submit"
-              className="sm:col-span-2 px-4 py-2 rounded-xl bg-[#4ade80] hover:bg-[#1ac2ff] border-2 border-black shadow-[2px_2px_0_#000] text-black font-anime font-black text-xs cursor-pointer"
-            >
-              Save
-            </button>
+          <form onSubmit={handleSaveCredentials} className="mt-4 pt-3 border-t-2 border-black/15 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-code font-bold">
+              <span>
+                {ghAuth ? (
+                  <span className="text-emerald-800 font-black">
+                    Connected GitHub: @{ghAuth.login} ({ghAuth.token ? 'Full Repo Access' : 'Public Read'})
+                  </span>
+                ) : (
+                  <span>Connect your own GitHub account (@{myAlias}) to list repos &amp; create new ones under your name</span>
+                )}
+              </span>
+              <div className="flex items-center gap-2">
+                <a
+                  href={GITHUB_CREATE_TOKEN_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-2.5 py-1 rounded-lg bg-[#e0f2fe] hover:bg-[#ffd400] border border-black text-black font-black inline-flex items-center gap-1"
+                >
+                  <KeyRound className="w-3 h-3" /> Get 1-Click GitHub Token <ExternalLink className="w-3 h-3" />
+                </a>
+                {ghAuth && (
+                  <button
+                    type="button"
+                    onClick={handleDisconnectGitHub}
+                    className="px-2 py-1 rounded-lg bg-[#ffe4e6] border border-black text-rose-800 font-black cursor-pointer"
+                  >
+                    Disconnect
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <input
+                type="password"
+                value={ghTokenInput}
+                onChange={(e) => setGhTokenInput(e.target.value)}
+                placeholder="GitHub Token (ghp_... — creates repos under your account)"
+                className="sm:col-span-4 px-3 py-2 rounded-xl bg-white border-2 border-black text-xs font-mono-code text-black focus:outline-none"
+              />
+              <input
+                type="text"
+                value={ghUsernameInput}
+                onChange={(e) => setGhUsernameInput(e.target.value)}
+                placeholder="Or GitHub @username (public repos)"
+                className="sm:col-span-3 px-3 py-2 rounded-xl bg-white border-2 border-black text-xs font-mono-code text-black focus:outline-none"
+              />
+              <input
+                type="password"
+                value={keyInput}
+                onChange={(e) => setKeyInput(e.target.value)}
+                placeholder="Projects Gemini API key..."
+                className="sm:col-span-3 px-3 py-2 rounded-xl bg-white border-2 border-black text-xs font-mono-code text-black focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={isConnectingGh}
+                className="sm:col-span-2 px-4 py-2 rounded-xl bg-[#4ade80] hover:bg-[#1ac2ff] border-2 border-black shadow-[2px_2px_0_#000] text-black font-anime font-black text-xs cursor-pointer disabled:opacity-60"
+              >
+                {isConnectingGh ? 'Saving...' : 'Save / Auth'}
+              </button>
+            </div>
           </form>
         )}
       </NeoWindowCard>
@@ -1003,15 +1130,56 @@ export const ProjectsHub: React.FC = () => {
                   </button>
                 </form>
 
-                <div className="pt-2 border-t-2 border-black/10 flex flex-wrap items-center justify-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setIsNewModalOpen(true)}
-                    className="unisec-neo-window-btn !mt-0"
-                  >
-                    <Wand2 className="w-4 h-4" />
-                    <span>+ Give Me an Idea / Manual Project</span>
-                  </button>
+                <div className="pt-2 border-t-2 border-black/10 space-y-3">
+                  {ghRepos.length > 0 && (
+                    <div className="text-left space-y-1.5">
+                      <div className="text-[11px] font-mono-code font-black text-black">
+                        Your GitHub Repositories (@{ghAuth?.login}):
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto">
+                        {ghRepos.slice(0, 8).map((r) => (
+                          <button
+                            key={r.fullName}
+                            type="button"
+                            disabled={isQuickConnecting}
+                            onClick={() => handleQuickGitHubImport(r.fullName)}
+                            className="p-2.5 rounded-xl bg-white hover:bg-[#ffd400] border-2 border-black text-left transition-all cursor-pointer flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-anime font-black text-xs text-black truncate">
+                                {r.isPrivate ? '🔒 ' : ''}{r.name}
+                              </div>
+                              <div className="text-[10px] font-mono-code text-slate-600 truncate">
+                                {r.language} • ★ {r.stars}
+                              </div>
+                            </div>
+                            <span className="text-[10px] font-mono-code font-black shrink-0">Import →</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-center gap-2.5">
+                    {!ghAuth && (
+                      <button
+                        type="button"
+                        onClick={() => setShowSettingsDrawer(true)}
+                        className="px-4 py-2 rounded-[10px] bg-white hover:bg-[#1ac2ff] border-[3px] border-black shadow-[3px_3px_0_#000] text-xs font-anime font-black cursor-pointer flex items-center gap-1.5"
+                      >
+                        <KeyRound className="w-4 h-4" />
+                        <span>Direct GitHub Auth</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setIsNewModalOpen(true)}
+                      className="unisec-neo-window-btn !mt-0"
+                    >
+                      <Wand2 className="w-4 h-4" />
+                      <span>+ Give Me an Idea / Create Under @{myAlias}</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             </NeoWindowCard>
@@ -1531,7 +1699,9 @@ export const ProjectsHub: React.FC = () => {
         isOpen={isNewModalOpen}
         onClose={() => setIsNewModalOpen(false)}
         apiKey={apiKey}
-        githubToken={githubToken}
+        ghAuth={ghAuth}
+        ghRepos={ghRepos}
+        onConnectedGitHub={handleConnectedGitHub}
         onCreated={handleProjectCreated}
         onOpenApiKeyPrompt={() => setShowSettingsDrawer(true)}
       />

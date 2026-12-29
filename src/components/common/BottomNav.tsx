@@ -56,7 +56,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onSelectTab }) 
   ];
 
   return (
-    <nav className="fixed bottom-3 inset-x-0 z-40 px-3 pointer-events-none safe-area-pb">
+    <nav className="fixed bottom-3 inset-x-0 z-30 px-3 pointer-events-none safe-area-pb">
       <div className="max-w-2xl mx-auto bg-white border-[3px] border-black rounded-2xl p-1.5 shadow-[6px_6px_0_#000000] flex items-center justify-around pointer-events-auto">
         {tabs.map((tab) => {
           const Icon = tab.icon;
