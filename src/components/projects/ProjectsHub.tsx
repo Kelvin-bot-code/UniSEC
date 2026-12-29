@@ -178,6 +178,15 @@ export const ProjectsHub: React.FC = () => {
   }, [teamInviteQuery]);
 
   useEffect(() => {
+    if (!lightboxImage) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLightboxImage(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxImage]);
+
+  useEffect(() => {
     let mounted = true;
     setIsLoading(true);
     fetchSharedProjects()
@@ -1976,6 +1985,7 @@ export const ProjectsHub: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setLightboxImage(null)}
+                aria-label="Close proof preview"
                 className="p-1 rounded bg-white hover:bg-[#ff66a3] border-2 border-black cursor-pointer"
               >
                 <X className="w-4 h-4" />
