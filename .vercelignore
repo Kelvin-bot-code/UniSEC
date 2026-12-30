@@ -10,4 +10,5 @@ supabase
 button_sizes_px.txt
 DATABASE_SETUP_GUIDE.md
 README.md
+docs
 .netlify
