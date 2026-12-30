@@ -556,7 +556,7 @@ export const CampusArena: React.FC<CampusArenaProps> = ({
                     windowTitle={`TRACK ${cat.num} // ${cat.badge}`}
                     windowTag={cat.metaLabel}
                     accent={cat.accent}
-                    actionLabel={`Join Shared ${cat.title} Round →`}
+                    actionLabel="Join"
                     onAction={() => startQuickStorm(cat, false)}
                   >
                     <div className="flex items-start gap-3">

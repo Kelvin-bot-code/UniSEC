@@ -744,7 +744,7 @@ export const IDCardBarcodeScanner: React.FC<IDCardBarcodeScannerProps> = ({ onVe
               onClick={() => onVerified(result.student!, 'signin')}
               className="py-2 px-3 rounded-xl bg-white hover:bg-[#ffd400] border-2 border-black shadow-[2px_2px_0_#000] text-black font-anime font-black text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <span>Sign In (Pass: 12345)</span>
+              <span>Sign In</span>
             </button>
             <button
               type="button"

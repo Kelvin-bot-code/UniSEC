@@ -602,7 +602,7 @@ export const UniProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const found = existingUser || directoryStudent;
     if (found) {
       if (!isUniversalPass && !pass.trim()) {
-        return { success: false, error: 'Enter password (12345 is pass for all students).' };
+        return { success: false, error: 'Please enter your password.' };
       }
       setCurrentUser(found);
       setAllUsers(prev => prev.some(u => u.reg_no === found.reg_no) ? prev : [found, ...prev]);

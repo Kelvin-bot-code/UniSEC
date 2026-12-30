@@ -105,9 +105,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, required 
     setSignInIdentifier(student.legal_name);
     setNameSuggestions([]);
     setSignInError('');
-    if (!signInPassword) {
-      setSignInPassword('12345');
-    }
   };
 
   const handleVerifiedFromBarcode = async (
@@ -127,7 +124,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, required 
 
     if (targetMode === 'signin') {
       setTab('signin');
-      setSignInPassword('12345');
       setSignInError('');
       setIsSubmitting(true);
       const res = await signIn(student.reg_no, '12345');
@@ -169,7 +165,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, required 
       return;
     }
     if (!signInPassword.trim()) {
-      setSignInError('Please enter password (12345 is universal pass for all verified students).');
+      setSignInError('Please enter your password.');
       return;
     }
 
@@ -203,7 +199,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, required 
       return;
     }
     if (regPassword.trim() !== '12345' && regPassword.length < 6) {
-      setFormError('Enter universal pass 12345 or a custom password of at least 6 characters.');
+      setFormError('Password must be at least 6 characters.');
       return;
     }
 
@@ -447,23 +443,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, required 
                 )}
               </div>
 
-              {/* Universal Passcode + Custom Password Input */}
+              {/* Password Input */}
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-mono-code font-black text-black">
-                    Password <span className="text-emerald-700">(Universal Pass: 12345)</span>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setSignInPassword('12345')}
-                    className="text-[10px] font-mono-code font-black px-2 py-0.5 rounded bg-[#e0e7ff] hover:bg-[#9eff00] border border-black cursor-pointer"
-                  >
-                    Use 12345
-                  </button>
-                </div>
+                <label className="text-xs font-mono-code font-black text-black block mb-1">
+                  Password
+                </label>
                 <input
                   type="password"
-                  placeholder="Enter 12345 (pass for all) or your password"
+                  placeholder="Enter your password"
                   value={signInPassword}
                   onChange={(e) => setSignInPassword(e.target.value)}
                   className="w-full bg-white border-2 border-black rounded-xl px-3 py-2.5 text-xs text-black placeholder-slate-500 focus:outline-none font-mono-code font-semibold"
@@ -614,11 +601,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, required 
               {/* Password */}
               <div>
                 <label className="text-xs font-mono-code font-black text-black block mb-1">
-                  Password (use 12345 or 6+ chars)
+                  Password
                 </label>
                 <input
                   type="password"
-                  placeholder="Enter 12345 or create a password"
+                  placeholder="Create a password"
                   value={regPassword}
                   onChange={(e) => setRegPassword(e.target.value)}
                   className="w-full bg-white border-2 border-black rounded-xl px-3 py-2 text-xs font-semibold text-black placeholder-slate-500 focus:outline-none font-mono-code"
