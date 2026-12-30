@@ -327,3 +327,51 @@ button:active:not(:disabled), [role="button"]:active {
 .safe-area-pb {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
+
+/* Realistic 3D Tabletop & Playing Card Felt Helpers */
+.unisec-felt-surface {
+  background: radial-gradient(circle at 50% 42%, #15803d 0%, #0f5132 58%, #072e1c 100%);
+  box-shadow: inset 0 0 42px rgba(0, 0, 0, 0.65), 0 10px 24px rgba(0, 0, 0, 0.45);
+}
+
+.unisec-felt-crimson {
+  background: radial-gradient(circle at 50% 42%, #881337 0%, #4c0519 62%, #28020d 100%);
+  box-shadow: inset 0 0 42px rgba(0, 0, 0, 0.7), 0 10px 24px rgba(0, 0, 0, 0.45);
+}
+
+.unisec-felt-royal {
+  background: radial-gradient(circle at 50% 42%, #4c1d95 0%, #2e1065 62%, #160736 100%);
+  box-shadow: inset 0 0 42px rgba(0, 0, 0, 0.7), 0 10px 24px rgba(0, 0, 0, 0.45);
+}
+
+.unisec-felt-sky {
+  background: radial-gradient(circle at 50% 42%, #0369a1 0%, #0c4a6e 62%, #082f49 100%);
+  box-shadow: inset 0 0 42px rgba(0, 0, 0, 0.65), 0 10px 24px rgba(0, 0, 0, 0.45);
+}
+
+.unisec-table-perspective {
+  perspective: 960px;
+}
+
+.unisec-table-tilted {
+  transform: rotateX(11deg);
+  transform-style: preserve-3d;
+}
+
+.unisec-card-3d-flip {
+  transform-style: preserve-3d;
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.unisec-card-3d-flip.is-flipped {
+  transform: rotateY(180deg);
+}
+
+.unisec-card-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.unisec-card-face-back {
+  transform: rotateY(180deg);
+}
